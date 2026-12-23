@@ -55,13 +55,13 @@
 
 .back {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: 7%;
+  border-radius: 12%;
   background-color: #9ab4c6;
   background-image:
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 7px),
     repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 7px);
-  box-shadow: inset 0 0 0 1px #7894a8;
+  box-shadow: inset 0 0 0 2px #7894a8;
 }
 
 [data-side='back'] .face {

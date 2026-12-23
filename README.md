@@ -23,6 +23,8 @@ npm run e2e        # end-to-end tests against dist/, so build first
 
 ## Licences and credits
 
+The code is under the [MIT licence](LICENSE). It includes third-party work:
+
 - Stone faces: [riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles), CC0 1.0.
 - Layout generator: [ffalt/mah](https://github.com/ffalt/mah), MIT, Copyright (c) 2016 ffalt.
 

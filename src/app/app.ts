@@ -2,13 +2,13 @@ import './app.css';
 import { generateDeal } from '../game/deal';
 import * as rules from '../game/rules';
 import type { GameState, Level, MoveResult } from '../game/types';
-import { createTable } from '../view/table';
+import { createTable, MS } from '../view/table';
 import { createMenu } from './menu';
 import { deviceStore, finishGame, loadGame, saveGame } from './storage';
 
 /** The result panel waits for the last move's animation: a glide, and for a win also the fade of the pair. */
-const LOST_MS = 200;
-const WON_MS = 400;
+const LOST_MS = MS;
+const WON_MS = 2 * MS;
 
 export function startApp(app: HTMLElement): void {
   const find = <T extends Element>(selector: string) => app.querySelector<T>(selector)!;

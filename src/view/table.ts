@@ -25,7 +25,8 @@ const GAP = 14;
 /** px at the top of the screen where the holder must not reach: 44 px menu button plus a gap. */
 const CORNER = 52;
 const PEEK_PX = 8;
-const MS = 200;
+/** Length of every animation, in ms. */
+export const MS = 350;
 const HOLDER_Z = 5000;
 const LEAVING_Z = 6000;
 const PEEK_Z = 9000;
