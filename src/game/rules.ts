@@ -37,12 +37,12 @@ const pair = (a: number, b: number): GameEvent => ({ type: 'pair', stones: [a, b
 /** Builds the next state. The status follows from the holder: empty and cleared is a win, full is a loss. */
 function next(
   state: GameState,
-  removed: readonly number[],
+  leaving: readonly number[],
   holder: readonly number[],
   flipped: number | null,
   events: GameEvent[],
 ): MoveResult {
-  const gone = state.gone.map((g, i) => g || removed.includes(i));
+  const gone = state.gone.map((g, i) => g || leaving.includes(i));
   let status: GameState['status'] = 'playing';
   if (holder.length === 0 && gone.every(Boolean)) status = 'won';
   else if (holder.length === HOLDER_SLOTS) status = 'lost';
@@ -76,7 +76,7 @@ export function tapStone(state: GameState, stone: number): MoveResult {
     return next(state, [stone, otherFlipped], holder, null, [pair(stone, otherFlipped)]);
   }
 
-  return next(state, [], [...holder, stone], null, [...turnBack, { type: 'toHolder', stone }]);
+  return next(state, [stone], [...holder, stone], null, [...turnBack, { type: 'toHolder', stone }]);
 }
 
 export function tapOutside(state: GameState): MoveResult {

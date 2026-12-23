@@ -193,6 +193,16 @@ describe('holder and flipped stone', () => {
   });
 });
 
+test('a stone in the holder has left the board: it frees its neighbours and cannot be tapped again', () => {
+  const row: Position[] = [[0, 0, 0], [0, 2, 0], [0, 4, 0]];
+  const start3 = start(makeDeal([0, 1, 2], [], row));
+  expect(canTap(start3, 1)).toBe(false);
+  const { state } = tapStone(start3, 0);
+  expect(state.gone).toEqual([true, false, false]);
+  expect(canTap(state, 1)).toBe(true);
+  expect(tapStone(state, 0)).toEqual({ state, events: [] });
+});
+
 describe('win, loss and immutability', () => {
   test('win when the board and the holder are empty', () => {
     const s = taps(start(makeDeal([0, 0])), 0);
