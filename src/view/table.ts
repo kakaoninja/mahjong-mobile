@@ -1,6 +1,6 @@
 import './table.css';
 import { faceUrls } from '../art/faces';
-import { canTap } from '../game/rules';
+import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameState, MoveResult } from '../game/types';
 
 export interface Table {
@@ -8,6 +8,8 @@ export interface Table {
   show(state: GameState): void;
   /** Animates from the current state to the result of a move. */
   play(result: MoveResult): void;
+  /** A lost game: after the last glide, all stones fall off the screen. Returns the ms until the last one is gone. */
+  fall(): number;
 }
 
 /** Layer offset: higher layers shift up and left, in stone widths. */
@@ -29,10 +31,17 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Every animation starts fast and settles softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** Every stone falls the same way: constant acceleration (t squared), over the same distance and time. */
+const FALL_MS = 800;
+const FALL_EASE = 'cubic-bezier(0.333, 0, 0.667, 0.333)';
+/** The number of fallen stones doubles in this time. */
+const FALL_DOUBLING_MS = 250;
 /** Above the highest board layer: 6 layers of 1000 each. */
 const HOLDER_Z = 6000;
 const LEAVING_Z = 7000;
 const PEEK_Z = 9000;
+/** Falling stones pass in front of everything that still lies, and keep their order among each other. */
+const FALL_Z = 10000;
 
 type Place = 'board' | 'holder';
 type Side = 'face' | 'back';
@@ -368,6 +377,27 @@ export function createTable(
     },
     play(result) {
       update(result.state, true);
+    },
+    fall() {
+      const state = shown;
+      if (!state) return 0;
+      let end = MS;
+      fallOrder(state).forEach((s, i) => {
+        const sp = spotOf(state, s);
+        if (!sp) return;
+        const delay = MS + FALL_DOUBLING_MS * Math.log2(i + 1);
+        const zIndex = FALL_Z + zOf(sp);
+        // The separate translate property leaves the stone's transform alone, so a resize cannot disturb the fall.
+        els.get(s)?.animate(
+          [
+            { translate: '0 0', zIndex },
+            { translate: '0 110vh', zIndex },
+          ],
+          { duration: FALL_MS, delay, easing: FALL_EASE, fill: 'forwards' },
+        );
+        end = delay + FALL_MS;
+      });
+      return end;
     },
   };
 }

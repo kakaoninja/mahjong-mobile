@@ -89,16 +89,18 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 | Opening the app with a running game | That game, exactly as it was left |
 | Opening the app without one | A plain choice of four levels |
 | Win | A simple panel with "New game" |
-| Loss | A simple panel with "Try again" (same deal) and "New game" |
+| Loss | All stones fall off the screen, then a simple panel with "Try again" (same deal) and "New game" |
 
 ## Look and feel
 
 - Calm and traditional: classic faces on ivory stones with dimmed light blue backs, muted dark green table. One theme only.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
 - Blocked stones are not dimmed.
-- Exactly four animations, 0.3 s each with a soft ease-out: glide to the holder, pair fades out, stone flips, peeked stone glides back.
+- Exactly four animations during play, 0.3 s each with a soft ease-out: glide to the holder, pair fades out, stone flips, peeked stone glides back.
   Matching stones also glide to the holder first, meet there, and then fade out.
   They never block the next tap.
+- A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with an ease-in.
+  A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast.
 - No particles, screen shake, sound or vibration.
 - English only, with very little text.
 

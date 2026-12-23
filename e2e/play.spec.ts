@@ -1,3 +1,4 @@
+import { canTap, newGame as freshGame, tapStone } from '../src/game/rules';
 import {
   centre,
   drag,
@@ -272,6 +273,28 @@ test.describe('pairs, flips and results', () => {
       hard: { played: 0, won: 0 },
       extreme: { played: 0, won: 0 },
     });
+  });
+
+  test('losing on a full board drops all stones off the screen, then shows a usable panel', async ({ page }) => {
+    await open(page);
+    await level(page, 'Hard').click();
+    await expect(liveStones(page)).toHaveCount(100);
+    // Four different faces, all face up, so that any four free stones lose.
+    const game = (await readGame(page))!;
+    const deal = { ...game.deal, faces: game.deal.faces.map((_, i) => i % 34), upsideDown: game.deal.faces.map(() => false) };
+    await open(page, { ...game, deal });
+    let state = freshGame(deal);
+    while (state.status === 'playing') {
+      const s = deal.faces.findIndex((face, i) => canTap(state, i) && !state.holder.some((h) => deal.faces[h] === face));
+      await tap(stone(page, s));
+      state = tapStone(state, s).state;
+    }
+    await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
+    const visible = await page.$$eval('.stone', (els) => els.filter((el) => el.getBoundingClientRect().top < innerHeight).length);
+    expect(visible).toBe(0);
+    await tap(tryAgain(page));
+    await expect(liveStones(page)).toHaveCount(100);
+    await expect(stone(page, state.holder[0])).toBeInViewport();
   });
 
   test('a whole generated Easy game is played to the win from its solution', async ({ page }) => {

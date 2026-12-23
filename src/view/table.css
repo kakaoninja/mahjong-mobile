@@ -1,5 +1,7 @@
 .table {
   position: relative;
+  /* Keeps the z-indexes of the stones inside the table, so they never cover the result panel or the menu button. */
+  isolation: isolate;
   width: 100%;
   height: 100%;
   box-sizing: border-box;

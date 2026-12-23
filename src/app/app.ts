@@ -6,8 +6,7 @@ import { createTable, MS } from '../view/table';
 import { createMenu } from './menu';
 import { deviceStore, finishGame, loadGame, saveGame } from './storage';
 
-/** The result panel waits for the last move's animation: a glide, and for a win also the fade of the pair. */
-const LOST_MS = MS;
+/** The panel of a won game waits for the last pair: its glide and its fade. */
 const WON_MS = 2 * MS;
 
 export function startApp(app: HTMLElement): void {
@@ -44,7 +43,7 @@ export function startApp(app: HTMLElement): void {
     }
     // Counting and removing the running game happen in one step, so a reload never counts it twice.
     finishGame(store, game.deal.level, game.status === 'won');
-    setTimeout(showResult, game.status === 'won' ? WON_MS : LOST_MS);
+    setTimeout(showResult, game.status === 'won' ? WON_MS : table.fall());
   }
 
   function showResult() {

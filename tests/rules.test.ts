@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { canTap, newGame, tapOutside, tapStone } from '../src/game/rules';
+import { generateDeal } from '../src/game/deal';
+import { isFree, neighbours } from '../src/game/free';
+import { canTap, fallOrder, newGame, tapOutside, tapStone } from '../src/game/rules';
 import type { Deal, GameState, MoveResult, Position } from '../src/game/types';
 
 /** Stones spread flat with gaps, so all of them are free. */
@@ -133,6 +135,22 @@ describe('holder and flipped stone', () => {
     expect(r.events).toEqual([{ type: 'toHolder', stone: 3 }]);
     expect(r.state.holder).toEqual([0, 1, 2, 3]);
     expect(r.state.status).toBe('lost');
+  });
+
+  test('a lost game falls apart completely, and every board stone is free when it falls', () => {
+    const { positions } = generateDeal('easy');
+    const all = neighbours(positions);
+    let state = newGame({ ...makeDeal(positions.map((_, i) => i)), positions });
+    while (state.status === 'playing') state = tapStone(state, positions.findIndex((_, s) => canTap(state, s))).state;
+    expect(state.status).toBe('lost');
+
+    const order = fallOrder(state);
+    expect([...order].sort((a, b) => a - b)).toEqual(positions.map((_, i) => i));
+    const gone = [...state.gone];
+    for (const s of order) {
+      if (!state.holder.includes(s)) expect(isFree(all, gone, s)).toBe(true);
+      gone[s] = true;
+    }
   });
 
   test('a flipped stone that becomes the 4th holder stone loses the game', () => {

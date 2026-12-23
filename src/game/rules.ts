@@ -79,6 +79,23 @@ export function tapStone(state: GameState, stone: number): MoveResult {
   return next(state, [stone], [...holder, stone], null, [...turnBack, { type: 'toHolder', stone }]);
 }
 
+/** The order in which a lost game falls apart: random, but a board stone only falls once it is free. */
+export function fallOrder(state: GameState): number[] {
+  const all = neighboursOf(state.deal);
+  const gone = [...state.gone];
+  const waiting = new Set(gone.keys());
+  for (const s of gone.keys()) if (gone[s] && !state.holder.includes(s)) waiting.delete(s);
+  const order: number[] = [];
+  while (waiting.size > 0) {
+    const loose = [...waiting].filter((s) => state.holder.includes(s) || isFree(all, gone, s));
+    const stone = loose[Math.floor(Math.random() * loose.length)];
+    waiting.delete(stone);
+    gone[stone] = true;
+    order.push(stone);
+  }
+  return order;
+}
+
 export function tapOutside(state: GameState): MoveResult {
   if (state.status !== 'playing' || state.flipped === null) return idle(state);
   return next(state, [], state.holder, null, [{ type: 'turnBack', stone: state.flipped }]);
