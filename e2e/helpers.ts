@@ -1,0 +1,151 @@
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import type { GameState, Level } from '../src/game/types';
+
+export const GAME_KEY = 'mahjong.game';
+export const STATS_KEY = 'mahjong.stats';
+
+/** Every test fails on a console error or an uncaught page error. */
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    page.on('pageerror', (e) => errors.push(e.message));
+    await use(page);
+    expect(errors, 'console and page errors').toEqual([]);
+  },
+});
+
+export { expect };
+
+export const isPhone = () => test.info().project.name === 'phone';
+
+export interface Seed {
+  faces: number[];
+  /** Indices of upside-down stones. */
+  upsideDown?: number[];
+  /** Indices of stones in the holder, oldest first. */
+  holder?: number[];
+  flipped?: number | null;
+  level?: Level;
+  /** Stones far apart (all free) instead of a touching row. */
+  spread?: boolean;
+}
+
+/** A hand-made running game: board stones in one row, holder stones parked out of the way. */
+export function seedGame(seed: Seed): GameState {
+  const holder = seed.holder ?? [];
+  let k = 0;
+  const step = seed.spread ? 4 : 2;
+  const positions = seed.faces.map((_, i) => (holder.includes(i) ? [0, 0, 2] : [0, step * k++, 0])) as [number, number, number][];
+  const upsideDown = seed.faces.map((_, i) => (seed.upsideDown ?? []).includes(i));
+  return {
+    deal: { level: seed.level ?? 'easy', positions, faces: seed.faces, upsideDown, solution: [] },
+    gone: seed.faces.map((_, i) => holder.includes(i)),
+    holder,
+    flipped: seed.flipped ?? null,
+    status: 'playing',
+  };
+}
+
+/** Opens the app. With a game, it is saved first and the app reloads, so it starts from that game. */
+export async function open(page: Page, game?: GameState, stats?: object) {
+  await page.goto('./');
+  if (game || stats) {
+    await page.evaluate(
+      ([gameKey, gameJson, statsKey, statsJson]) => {
+        if (gameJson) localStorage.setItem(gameKey, gameJson);
+        if (statsJson) localStorage.setItem(statsKey, statsJson);
+      },
+      [GAME_KEY, game ? JSON.stringify(game) : '', STATS_KEY, stats ? JSON.stringify(stats) : ''] as const,
+    );
+    await page.reload();
+  }
+}
+
+export const readGame = (page: Page) =>
+  page.evaluate((key) => localStorage.getItem(key), GAME_KEY).then((raw) => (raw ? (JSON.parse(raw) as GameState) : null));
+
+export const readStats = (page: Page) =>
+  page.evaluate((key) => localStorage.getItem(key), STATS_KEY).then((raw) => (raw ? JSON.parse(raw) : null));
+
+/** A live stone: on the board or in the holder, not fading out. */
+export const stone = (page: Page, s: number) => page.locator(`.stone[data-stone="${s}"][data-place]`);
+export const liveStones = (page: Page) => page.locator('.stone[data-place]');
+export const holderStones = (page: Page) => page.locator('.stone[data-place="holder"]');
+
+/** Taps an element the way the project's input works: touch on phone, mouse on desktop. */
+export async function tap(locator: Locator) {
+  if (isPhone()) await locator.tap();
+  else await locator.click();
+}
+
+/** Taps a point on the screen, with the input the project uses. */
+export async function tapAt(page: Page, x: number, y: number) {
+  if (isPhone()) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+}
+
+/** A point on the table where no stone is. */
+export async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
+  const p = await page.evaluate(() => {
+    const root = document.querySelector('.table');
+    for (let y = 0; y < innerHeight; y += 4) {
+      for (let x = 0; x < innerWidth; x += 4) {
+        if (document.elementFromPoint(x, y) === root) return { x, y };
+      }
+    }
+    return null;
+  });
+  if (!p) throw new Error('no empty point on the table');
+  return p;
+}
+
+export async function centre(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('element has no box');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** A press that stays down while the test looks at the screen, then moves and is released. */
+export async function pointerDown(page: Page, at: { x: number; y: number }) {
+  if (isPhone()) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+    return {
+      move: (to: { x: number; y: number }) =>
+        cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to.x, y: to.y }] }),
+      up: () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    };
+  }
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  return {
+    move: (to: { x: number; y: number }) => page.mouse.move(to.x, to.y),
+    up: () => page.mouse.up(),
+  };
+}
+
+/** Drags from a point by dx, dy in a few steps. */
+export async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: number) {
+  const press = await pointerDown(page, from);
+  for (let i = 1; i <= 10; i++) {
+    await press.move({ x: from.x + (dx * i) / 10, y: from.y + (dy * i) / 10 });
+  }
+  await press.up();
+}
+
+/** Shape of every live stone: place, side, transform and face. Compare two of these to see if a board is the same. */
+export const snapshot = (page: Page) =>
+  page.$$eval('.stone[data-place]', (els) =>
+    els
+      .map((el) => ({
+        stone: Number((el as HTMLElement).dataset.stone),
+        place: el.getAttribute('data-place'),
+        side: el.getAttribute('data-side'),
+        transform: (el as HTMLElement).style.transform,
+        face: el.querySelector('img')?.getAttribute('src') ?? null,
+      }))
+      .sort((a, b) => a.stone - b.stone),
+  );
