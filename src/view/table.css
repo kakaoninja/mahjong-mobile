@@ -33,12 +33,12 @@
   position: absolute;
   inset: 0;
   border-radius: 9%;
-  background: #b9ccd9;
+  background: #f6f0de;
   /* Rim of the face, side of the stone, outline of its bottom edge, contact shadow, soft shadow. */
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-    var(--edge, 3px) var(--edge, 3px) 0 #7690a3,
-    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #3d5363,
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    var(--edge, 3px) var(--edge, 3px) 0 #b7a77f,
+    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #6b5d3c,
     calc(var(--edge, 3px) + 2px) calc(var(--edge, 3px) + 3px) 4px rgba(0, 0, 0, 0.45),
     calc(var(--edge, 3px) + 4px) calc(var(--edge, 3px) + 6px) 10px rgba(0, 0, 0, 0.3);
 }
@@ -57,11 +57,11 @@
   position: absolute;
   inset: 7%;
   border-radius: 12%;
-  background-color: #3e6553;
+  background-color: #9ab4c6;
   background-image:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 7px),
     repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 7px);
-  box-shadow: inset 0 0 0 2px #5b8170;
+  box-shadow: inset 0 0 0 2px #7894a8;
 }
 
 [data-side='back'] .face {
