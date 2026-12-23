@@ -27,6 +27,7 @@ const CORNER = 52;
 const PEEK_PX = 8;
 const MS = 200;
 const HOLDER_Z = 5000;
+const LEAVING_Z = 6000;
 const PEEK_Z = 9000;
 
 type Place = 'board' | 'holder';
@@ -174,10 +175,12 @@ export function createTable(
     };
   }
 
+  function holderPixel(g: Geo, slot: number): { left: number; top: number } {
+    return { left: g.holderLeft + slot * PITCH * g.w, top: g.holderTop };
+  }
+
   function pixel(g: Geo, sp: Spot): { left: number; top: number } {
-    if (sp.place === 'holder') {
-      return { left: g.holderLeft + sp.slot * PITCH * g.w, top: g.holderTop };
-    }
+    if (sp.place === 'holder') return holderPixel(g, sp.slot);
     return {
       left: g.boardLeft + (sp.x / 2 - sp.z * K) * g.w,
       top: g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w,
@@ -191,12 +194,16 @@ export function createTable(
     });
   }
 
-  /** The stone is no longer on the table: it fades where it is and is removed after. */
-  function fade(el: HTMLElement, delay: number) {
+  /** The stone was paired: it glides to the slot where the pair meets, fades there and is removed. */
+  function leave(el: HTMLElement, g: Geo, slot: number) {
     delete el.dataset.place;
     el.classList.add('fading');
     fading.add(el);
-    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS, delay, fill: 'backwards' });
+    const { left, top } = holderPixel(g, slot);
+    el.style.zIndex = String(LEAVING_Z);
+    el.style.transition = `transform ${MS}ms ease-out`;
+    el.style.transform = translate(left, top);
+    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS, delay: MS, fill: 'backwards' });
     anim.onfinish = () => {
       el.remove();
       fading.delete(el);
@@ -248,20 +255,23 @@ export function createTable(
     positionSlots(g);
     if (peek && prev && !sameSpot(spotOf(prev, peek.stone), spotOf(next, peek.stone))) endPeek(false);
 
+    // A pair meets at the partner's slot, or at the first free slots when both come from the board.
+    const pair = [...els.keys()].filter((s) => !spotOf(next, s));
+    const partner = prev ? prev.holder.findIndex((s) => pair.includes(s)) : -1;
+    let freeSlot = next.holder.length;
+
     next.deal.positions.forEach((_, s) => {
       const sp = spotOf(next, s);
       let el = els.get(s);
       if (!sp) {
         if (!el) return;
         els.delete(s);
-        let delay = 0;
-        // A removed stone that is still upside-down was flipped by the move: show the flip, then fade.
-        if (animated && el.dataset.side === 'back') {
+        // A paired stone that is still upside-down was flipped by the move.
+        if (el.dataset.side === 'back') {
           el.dataset.side = 'face';
           flip(el);
-          delay = MS;
         }
-        fade(el, delay);
+        leave(el, g, partner >= 0 ? partner : Math.min(freeSlot++, slots.length - 1));
         return;
       }
       const fresh = !el;
@@ -277,7 +287,9 @@ export function createTable(
       el.style.height = `${RATIO * g.w}px`;
       if (peek?.stone === s) return;
       el.style.zIndex = String(zOf(sp));
-      el.style.transition = animated && !fresh ? `transform ${MS}ms ease-out` : 'none';
+      // The holder closes its gap only once the pair has met there.
+      const delay = pair.length > 0 && sp.place === 'holder' ? MS : 0;
+      el.style.transition = animated && !fresh ? `transform ${MS}ms ease-out ${delay}ms` : 'none';
       const { left, top } = pixel(g, sp);
       el.style.transform = translate(left, top);
     });

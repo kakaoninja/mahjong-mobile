@@ -6,9 +6,9 @@ import { createTable } from '../view/table';
 import { createMenu } from './menu';
 import { deviceStore, finishGame, loadGame, saveGame } from './storage';
 
-/** The result panel waits for the move's animation: 0.2 s, or 0.4 s when a flip completes the pair. */
-const RESULT_MS = 200;
-const RESULT_FLIP_MS = 400;
+/** The result panel waits for the last move's animation: a glide, and for a win also the fade of the pair. */
+const LOST_MS = 200;
+const WON_MS = 400;
 
 export function startApp(app: HTMLElement): void {
   const find = <T extends Element>(selector: string) => app.querySelector<T>(selector)!;
@@ -44,8 +44,7 @@ export function startApp(app: HTMLElement): void {
     }
     // Counting and removing the running game happen in one step, so a reload never counts it twice.
     finishGame(store, game.deal.level, game.status === 'won');
-    const flipped = next.events.some((e) => e.type === 'flip');
-    setTimeout(showResult, flipped ? RESULT_FLIP_MS : RESULT_MS);
+    setTimeout(showResult, game.status === 'won' ? WON_MS : LOST_MS);
   }
 
   function showResult() {

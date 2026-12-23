@@ -10,6 +10,7 @@ import {
   readGame,
   readStats,
   seedGame,
+  type Seed,
   snapshot,
   stone,
   tap,
@@ -112,6 +113,41 @@ test.describe('play on a hand-made board', () => {
     await expect(holderStones(page)).toHaveCount(0);
     expect((await readGame(page))?.flipped).toBeNull();
   });
+
+  for (const [name, seed, tapped, meetsAt] of [
+    ['with no partner', { faces: [0, 1, 2] }, 0, 0],
+    ['that matches the holder', { faces: [4, 5, 5, 6], holder: [0, 1] }, 2, 1],
+    ['that flips and matches the holder', { faces: [4, 5, 5, 6], holder: [0, 1], upsideDown: [2] }, 2, 1],
+    ['that matches the flipped stone', { faces: [5, 1, 5], upsideDown: [0], flipped: 0 }, 2, 1],
+  ] as const) {
+    test(`a stone ${name} visibly glides up to the holder`, async ({ page }) => {
+      await open(page, seedGame({ ...seed, faces: [...seed.faces] } as Seed));
+      // Records the stone's place on every frame, from before the tap until well after the animation.
+      const frames = page.evaluate(
+        ([s, slot]) =>
+          new Promise<{ start: number; end: number; ys: number[] }>((resolve) => {
+            const el = document.querySelector(`[data-stone="${s}"]`)!;
+            const end = document.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
+            const start = el.getBoundingClientRect().y;
+            const ys: number[] = [];
+            const step = () => {
+              const box = el.getBoundingClientRect();
+              if (el.isConnected && box.y !== start) {
+                ys.push(box.y);
+                if (Math.abs(box.x - end.x) < 1 && Math.abs(box.y - end.y) < 1) return resolve({ start, end: end.y, ys });
+              }
+              requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          }),
+        [tapped, meetsAt] as const,
+      );
+      await tap(page.locator(`[data-stone="${tapped}"]`));
+      const { start, end, ys } = await frames;
+      const between = ys.filter((y) => y < start - 5 && y > end + 5);
+      expect(between.length).toBeGreaterThanOrEqual(3);
+    });
+  }
 
   test('a tap on a blocked stone leaves the flipped stone open', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2], upsideDown: [0] }));

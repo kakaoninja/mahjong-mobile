@@ -90,6 +90,7 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 - Layers are readable through a slight offset, a visible stone edge and a thin static shadow.
 - Blocked stones are not dimmed.
 - Exactly four animations, about 0.2 s each: glide to the holder, pair fades out, stone flips, peeked stone glides back.
+  Matching stones also glide to the holder first, meet there, and then fade out.
   They never block the next tap.
 - No particles, screen shake, sound or vibration.
 - English only, with very little text.
