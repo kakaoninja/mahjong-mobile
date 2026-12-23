@@ -3,10 +3,59 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Browser mahjong solitaire. No ads, no accounts, works offline." />
+    <meta name="theme-color" content="#2f4a3c" />
     <title>Mahjong</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="table-host" hidden></div>
+
+      <main class="choice" hidden>
+        <h1>Mahjong</h1>
+        <div class="levels">
+          <button type="button" data-level="easy">Easy</button>
+          <button type="button" data-level="medium">Medium</button>
+          <button type="button" data-level="hard">Hard</button>
+        </div>
+      </main>
+
+      <div class="result" hidden>
+        <section class="card">
+          <h2 class="result-title"></h2>
+          <div class="actions">
+            <button type="button" class="secondary" data-action="again">Try again</button>
+            <button type="button" data-action="new">New game</button>
+          </div>
+        </section>
+      </div>
+
+      <button type="button" class="menu-button" aria-label="Menu">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" />
+        </svg>
+      </button>
+
+      <dialog class="menu" aria-labelledby="menu-title">
+        <div class="menu-body">
+          <h2 id="menu-title">Statistics</h2>
+          <table class="stats">
+            <thead>
+              <tr><th scope="col">Level</th><th scope="col">Played</th><th scope="col">Won</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <h2>Artwork and code</h2>
+          <ul class="credits"></ul>
+          <p class="licences"></p>
+          <div class="menu-actions">
+            <button type="button" data-close>Close</button>
+          </div>
+        </div>
+      </dialog>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
