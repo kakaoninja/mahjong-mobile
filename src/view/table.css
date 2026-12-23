@@ -1,0 +1,74 @@
+.table {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  background: radial-gradient(ellipse at 50% 35%, #2e5842 0%, #1f4031 55%, #16301f 100%);
+}
+
+.slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px dashed rgba(246, 240, 222, 0.22);
+  border-radius: 9%;
+  pointer-events: none;
+}
+
+.stone {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.body {
+  position: absolute;
+  inset: 0;
+  border-radius: 9%;
+  background: #f6f0de;
+  box-shadow:
+    var(--edge, 3px) var(--edge, 3px) 0 #b7a77f,
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.face {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.back {
+  position: absolute;
+  inset: 7%;
+  border-radius: 12%;
+  background-color: #3e6553;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 7px);
+  box-shadow: inset 0 0 0 2px #5b8170;
+}
+
+[data-side='back'] .face {
+  display: none;
+}
+
+[data-side='face'] .back {
+  display: none;
+}
+
+.fading {
+  pointer-events: none;
+}

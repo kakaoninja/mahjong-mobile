@@ -1,0 +1,356 @@
+import './table.css';
+import { faceUrls } from '../art/faces';
+import { canTap } from '../game/rules';
+import type { Deal, GameState, MoveResult } from '../game/types';
+
+export interface Table {
+  /** Draws a state from scratch, without animation. */
+  show(state: GameState): void;
+  /** Animates from the current state to the result of a move. */
+  play(result: MoveResult): void;
+}
+
+/** Layer offset: higher layers shift up and left, in stone widths. */
+const K = 0.04;
+/** Visible stone edge on the right and bottom, in stone widths. */
+const E = 0.05;
+/** Stone height per stone width. */
+const RATIO = 4 / 3;
+/** Holder slot pitch, in stone widths. */
+const PITCH = 1.1;
+const HOLDER_WIDTH = 3 * PITCH + 1;
+/** px kept free around the table, and between holder and board. */
+const MARGIN = 8;
+const GAP = 14;
+/** px at the top of the screen where the holder must not reach: 44 px menu button plus a gap. */
+const CORNER = 52;
+const PEEK_PX = 8;
+const MS = 200;
+const HOLDER_Z = 5000;
+const PEEK_Z = 9000;
+
+type Place = 'board' | 'holder';
+type Side = 'face' | 'back';
+
+/** Where a stone is drawn. Board: x, y, z in half stones. Holder: slot. */
+interface Spot {
+  place: Place;
+  side: Side;
+  x: number;
+  y: number;
+  z: number;
+  slot: number;
+}
+
+/** Pixel geometry for one deal at the current root size. */
+interface Geo {
+  w: number;
+  holderLeft: number;
+  holderTop: number;
+  boardLeft: number;
+  boardTop: number;
+}
+
+interface Peek {
+  stone: number;
+  el: HTMLElement;
+  left: number;
+  top: number;
+}
+
+interface Press {
+  id: number;
+  x: number;
+  y: number;
+  kind: 'board' | 'holder' | 'outside';
+  stone: number;
+  tappable: boolean;
+  moved: boolean;
+}
+
+function spotOf(state: GameState, s: number): Spot | null {
+  const slot = state.holder.indexOf(s);
+  if (slot >= 0) return { place: 'holder', side: 'face', x: 0, y: 0, z: 0, slot };
+  if (state.gone[s]) return null;
+  const [z, x, y] = state.deal.positions[s];
+  const back = state.deal.upsideDown[s] && state.flipped !== s;
+  return { place: 'board', side: back ? 'back' : 'face', x, y, z, slot: 0 };
+}
+
+function sameSpot(a: Spot | null, b: Spot | null): boolean {
+  if (a === b) return true;
+  return !!a && !!b && a.place === b.place && a.side === b.side && a.x === b.x && a.y === b.y && a.z === b.z && a.slot === b.slot;
+}
+
+function zOf(sp: Spot): number {
+  return sp.place === 'holder' ? HOLDER_Z + sp.slot : sp.z * 1000 + sp.y * 10 + sp.x;
+}
+
+function translate(left: number, top: number): string {
+  return `translate(${left}px, ${top}px)`;
+}
+
+function createStone(s: number, deal: Deal, side: Side): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'stone';
+  el.dataset.stone = String(s);
+  el.dataset.side = side;
+  const body = document.createElement('div');
+  body.className = 'body';
+  const face = document.createElement('img');
+  face.className = 'face';
+  face.src = faceUrls[deal.faces[s]];
+  face.alt = '';
+  face.draggable = false;
+  const back = document.createElement('div');
+  back.className = 'back';
+  body.append(face, back);
+  el.append(body);
+  return el;
+}
+
+export function createTable(
+  root: HTMLElement,
+  on: { tapStone(stone: number): void; tapOutside(): void },
+): Table {
+  root.classList.add('table');
+  const els = new Map<number, HTMLElement>();
+  const fading = new Set<HTMLElement>();
+  let shown: GameState | null = null;
+  let peek: Peek | null = null;
+  let press: Press | null = null;
+
+  const slots = [0, 1, 2, 3].map((i) => {
+    const d = document.createElement('div');
+    d.className = 'slot';
+    d.dataset.slot = String(i);
+    root.append(d);
+    return d;
+  });
+
+  /** Largest stone that fits: holder row, board with its offsets and edges, the corner and the margins. */
+  function measure(deal: Deal): Geo {
+    const cs = getComputedStyle(root);
+    const padL = parseFloat(cs.paddingLeft);
+    const padT = parseFloat(cs.paddingTop);
+    const W = root.clientWidth - padL - parseFloat(cs.paddingRight);
+    const H = root.clientHeight - padT - parseFloat(cs.paddingBottom);
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [z, x, y] of deal.positions) {
+      const l = x / 2 - z * K;
+      const t = (y * RATIO) / 2 - z * K;
+      minX = Math.min(minX, l);
+      minY = Math.min(minY, t);
+      maxX = Math.max(maxX, l + 1 + E);
+      maxY = Math.max(maxY, t + RATIO + E);
+    }
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+
+    const byWidth = Math.min((W - 2 * MARGIN) / bw, (W - 2 * MARGIN) / HOLDER_WIDTH);
+    const byHeight = (band: number) => (H - band - GAP - MARGIN) / (RATIO + bh);
+    // The holder starts near the top unless it would reach the menu corner.
+    let band = MARGIN;
+    let w = Math.min(byWidth, byHeight(band));
+    if (W / 2 + (HOLDER_WIDTH / 2) * w > W - CORNER) {
+      band = CORNER;
+      w = Math.min(byWidth, byHeight(band));
+    }
+
+    const holderLeft = padL + W / 2 - (HOLDER_WIDTH / 2) * w;
+    const holderTop = padT + band;
+    const areaTop = holderTop + RATIO * w + GAP;
+    const areaH = padT + H - MARGIN - areaTop;
+    return {
+      w,
+      holderLeft,
+      holderTop,
+      boardLeft: padL + (W - bw * w) / 2 - minX * w,
+      boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
+    };
+  }
+
+  function pixel(g: Geo, sp: Spot): { left: number; top: number } {
+    if (sp.place === 'holder') {
+      return { left: g.holderLeft + sp.slot * PITCH * g.w, top: g.holderTop };
+    }
+    return {
+      left: g.boardLeft + (sp.x / 2 - sp.z * K) * g.w,
+      top: g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w,
+    };
+  }
+
+  function flip(el: HTMLElement) {
+    el.querySelector<HTMLElement>('.body')?.animate([{ transform: 'scaleX(0.04)' }, { transform: 'scaleX(1)' }], {
+      duration: MS,
+      easing: 'ease-out',
+    });
+  }
+
+  /** The stone is no longer on the table: it fades where it is and is removed after. */
+  function fade(el: HTMLElement, delay: number) {
+    delete el.dataset.place;
+    el.classList.add('fading');
+    fading.add(el);
+    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS, delay, fill: 'backwards' });
+    anim.onfinish = () => {
+      el.remove();
+      fading.delete(el);
+    };
+  }
+
+  function beginPeek(stone: number) {
+    const state = shown;
+    const el = els.get(stone);
+    if (!state || !el) return;
+    const g = measure(state.deal);
+    const sp = spotOf(state, stone);
+    if (!sp) return;
+    const { left, top } = pixel(g, sp);
+    peek = { stone, el, left, top };
+    el.style.transition = 'none';
+    el.style.zIndex = String(PEEK_Z);
+  }
+
+  /** Ends a peek. With glide, the stone returns to its place; otherwise the next update places it. */
+  function endPeek(glide: boolean) {
+    const p = peek;
+    if (!p) return;
+    peek = null;
+    if (!glide) return;
+    p.el.style.transition = `transform ${MS}ms ease-out`;
+    p.el.style.transform = translate(p.left, p.top);
+    setTimeout(() => {
+      // By now the stone may have moved to the holder, or be peeked again.
+      const sp = shown && spotOf(shown, p.stone);
+      if (sp && peek?.el !== p.el) p.el.style.zIndex = String(zOf(sp));
+    }, MS);
+  }
+
+  function positionSlots(g: Geo) {
+    slots.forEach((d, i) => {
+      const left = g.holderLeft + i * PITCH * g.w;
+      d.style.width = `${g.w}px`;
+      d.style.height = `${RATIO * g.w}px`;
+      d.style.transform = translate(left, g.holderTop);
+    });
+  }
+
+  function update(next: GameState, animated: boolean) {
+    const prev = shown;
+    shown = next;
+    const g = measure(next.deal);
+    root.style.setProperty('--edge', `${E * g.w}px`);
+    positionSlots(g);
+    if (peek && prev && !sameSpot(spotOf(prev, peek.stone), spotOf(next, peek.stone))) endPeek(false);
+
+    next.deal.positions.forEach((_, s) => {
+      const sp = spotOf(next, s);
+      let el = els.get(s);
+      if (!sp) {
+        if (!el) return;
+        els.delete(s);
+        let delay = 0;
+        // A removed stone that is still upside-down was flipped by the move: show the flip, then fade.
+        if (animated && el.dataset.side === 'back') {
+          el.dataset.side = 'face';
+          flip(el);
+          delay = MS;
+        }
+        fade(el, delay);
+        return;
+      }
+      const fresh = !el;
+      if (!el) {
+        el = createStone(s, next.deal, sp.side);
+        els.set(s, el);
+        root.append(el);
+      }
+      if (el.dataset.side !== sp.side && animated) flip(el);
+      el.dataset.side = sp.side;
+      el.dataset.place = sp.place;
+      el.style.width = `${g.w}px`;
+      el.style.height = `${RATIO * g.w}px`;
+      if (peek?.stone === s) return;
+      el.style.zIndex = String(zOf(sp));
+      el.style.transition = animated && !fresh ? `transform ${MS}ms ease-out` : 'none';
+      const { left, top } = pixel(g, sp);
+      el.style.transform = translate(left, top);
+    });
+  }
+
+  root.addEventListener('pointerdown', (e) => {
+    const state = shown;
+    if (press || !state || e.button !== 0) return;
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-stone]') : null;
+    const stone = target ? Number(target.dataset.stone) : -1;
+    const board = target?.dataset.place === 'board';
+    press = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      kind: board ? 'board' : target ? 'holder' : 'outside',
+      stone,
+      tappable: board && canTap(state, stone),
+      moved: false,
+    };
+    root.setPointerCapture(e.pointerId);
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (!press.moved && Math.hypot(dx, dy) >= PEEK_PX) {
+      press.moved = true;
+      if (press.kind === 'board' && press.tappable) beginPeek(press.stone);
+    }
+    if (peek) peek.el.style.transform = translate(peek.left + dx, peek.top + dy);
+  });
+
+  root.addEventListener('pointerup', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const p = press;
+    press = null;
+    if (peek) {
+      endPeek(true);
+      return;
+    }
+    if (p.moved) return;
+    if (p.kind === 'board') on.tapStone(p.stone);
+    else on.tapOutside();
+  });
+
+  root.addEventListener('pointercancel', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    press = null;
+    endPeek(true);
+  });
+
+  root.addEventListener('contextmenu', (e) => e.preventDefault());
+  root.addEventListener('dragstart', (e) => e.preventDefault());
+
+  new ResizeObserver(() => {
+    endPeek(false);
+    if (shown) update(shown, false);
+  }).observe(root);
+
+  return {
+    show(state) {
+      for (const el of els.values()) el.remove();
+      els.clear();
+      for (const el of fading) el.remove();
+      fading.clear();
+      endPeek(false);
+      shown = null;
+      update(state, false);
+    },
+    play(result) {
+      update(result.state, true);
+    },
+  };
+}
