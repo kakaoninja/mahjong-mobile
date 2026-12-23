@@ -26,7 +26,9 @@ const GAP = 14;
 const CORNER = 52;
 const PEEK_PX = 8;
 /** Length of every animation, in ms. */
-export const MS = 350;
+export const MS = 300;
+/** Every animation starts fast and settles softly. */
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const HOLDER_Z = 5000;
 const LEAVING_Z = 6000;
 const PEEK_Z = 9000;
@@ -191,7 +193,7 @@ export function createTable(
   function flip(el: HTMLElement) {
     el.querySelector<HTMLElement>('.body')?.animate([{ transform: 'scaleX(0.04)' }, { transform: 'scaleX(1)' }], {
       duration: MS,
-      easing: 'ease-out',
+      easing: EASE,
     });
   }
 
@@ -202,9 +204,9 @@ export function createTable(
     fading.add(el);
     const { left, top } = holderPixel(g, slot);
     el.style.zIndex = String(LEAVING_Z);
-    el.style.transition = `transform ${MS}ms ease-out`;
+    el.style.transition = `transform ${MS}ms ${EASE}`;
     el.style.transform = translate(left, top);
-    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS, delay: MS, fill: 'backwards' });
+    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS, delay: MS, easing: EASE, fill: 'backwards' });
     anim.onfinish = () => {
       el.remove();
       fading.delete(el);
@@ -230,7 +232,7 @@ export function createTable(
     if (!p) return;
     peek = null;
     if (!glide) return;
-    p.el.style.transition = `transform ${MS}ms ease-out`;
+    p.el.style.transition = `transform ${MS}ms ${EASE}`;
     p.el.style.transform = translate(p.left, p.top);
     setTimeout(() => {
       // By now the stone may have moved to the holder, or be peeked again.
@@ -290,7 +292,7 @@ export function createTable(
       el.style.zIndex = String(zOf(sp));
       // The holder closes its gap only once the pair has met there.
       const delay = pair.length > 0 && sp.place === 'holder' ? MS : 0;
-      el.style.transition = animated && !fresh ? `transform ${MS}ms ease-out ${delay}ms` : 'none';
+      el.style.transition = animated && !fresh ? `transform ${MS}ms ${EASE} ${delay}ms` : 'none';
       const { left, top } = pixel(g, sp);
       el.style.transform = translate(left, top);
     });
