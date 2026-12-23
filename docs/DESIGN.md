@@ -86,8 +86,8 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 
 ## Look and feel
 
-- Calm and traditional: classic faces on ivory stones, muted dark green table. One theme only.
-- Layers are readable through a slight offset, a visible stone edge and a thin static shadow.
+- Calm and traditional: classic faces on dimmed light blue stones, muted dark green table. One theme only.
+- Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
 - Blocked stones are not dimmed.
 - Exactly four animations, about 0.2 s each: glide to the holder, pair fades out, stone flips, peeked stone glides back.
   Matching stones also glide to the holder first, meet there, and then fade out.
