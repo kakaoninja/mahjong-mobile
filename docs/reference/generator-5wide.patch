@@ -1,0 +1,81 @@
+diff --git a/src/app/model/random-layout/base-layer.ts b/src/app/model/random-layout/base-layer.ts
+index 13371b5..cb3f18d 100644
+--- a/src/app/model/random-layout/base-layer.ts
++++ b/src/app/model/random-layout/base-layer.ts
+@@ -107,10 +107,10 @@ function splitArea(baseMin: number, baseMax: number, mirrorX: boolean, mirrorY:
+ export function generateBaseLayerMode(mirrorX: boolean, mirrorY: boolean, mode: string): Mapping {
+ 	switch (mode) {
+ 		case 'checker': {
+-			const { minTarget, maxTarget } = splitArea(70, 120, mirrorX, mirrorY);
+-			const xRangeMin = mirrorX ? 7 : 14;
++			const { minTarget, maxTarget } = splitArea(18, 32, mirrorX, mirrorY);
++			const xRangeMin = mirrorX ? 4 : 6;
+ 			const xRangeMax = mirrorX ? Math.floor(X_MAX / 2) : X_MAX;
+-			const yRangeMin = mirrorY ? 6 : 12;
++			const yRangeMin = mirrorY ? 6 : 10;
+ 			const yRangeMax = mirrorY ? Math.floor(Y_MAX / 2) : Y_MAX;
+ 			// choose extents favoring mid-size layouts
+ 			const xMax = randInt(xRangeMin, xRangeMax);
+@@ -118,25 +118,25 @@ export function generateBaseLayerMode(mirrorX: boolean, mirrorY: boolean, mode:
+ 			return generateBaseLayerChecker({ minTarget, maxTarget, xMax, yMax });
+ 		}
+ 		case 'lines': {
+-			return generateBaseLayerLines(splitArea(60, 80, mirrorX, mirrorY));
++			return generateBaseLayerLines(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'rings': {
+-			return generateBaseLayerRings(splitArea(70, 120, mirrorX, mirrorY));
++			return generateBaseLayerRings(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'areas': {
+-			return generateBaseLayerAreas(splitArea(60, 100, mirrorX, mirrorY));
++			return generateBaseLayerAreas(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'cross': {
+-			return generateBaseLayerCross(splitArea(60, 100, mirrorX, mirrorY));
++			return generateBaseLayerCross(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'diamond': {
+-			return generateBaseLayerDiamond(splitArea(60, 100, mirrorX, mirrorY));
++			return generateBaseLayerDiamond(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'triangle': {
+-			return generateBaseLayerTriangle(splitArea(60, 90, mirrorX, mirrorY));
++			return generateBaseLayerTriangle(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		case 'shapes': {
+-			return generateBaseLayerShapes(splitArea(60, 100, mirrorX, mirrorY));
++			return generateBaseLayerShapes(splitArea(18, 32, mirrorX, mirrorY));
+ 		}
+ 		default: {
+ 			throw new Error('Invalid mode');
+diff --git a/src/app/model/random-layout/consts.ts b/src/app/model/random-layout/consts.ts
+index d8ed7e5..75f942a 100644
+--- a/src/app/model/random-layout/consts.ts
++++ b/src/app/model/random-layout/consts.ts
+@@ -1,8 +1,8 @@
+ export const RANDOM_LAYOUT_ID_PREFIX = 'random-';
+-export const X_MAX = 36;
+-export const Y_MAX = 16;
+-export const Z_MAX = 5; // 0..5 (6 layers) but we typically use up to 3-4
+-export const TARGET_COUNT = 144;
++export const X_MAX = 8;
++export const Y_MAX = 12;
++export const Z_MAX = Number(process.env.Z); // 0..5 (6 layers) but we typically use up to 3-4
++export const TARGET_COUNT = Number(process.env.N);
+ export type RandomBaseLayerMode = 'random' | 'checker' | 'lines' | 'rings' | 'areas' | 'cross' | 'diamond' | 'triangle' | 'shapes';
+ export type RandomSymmetry = 'random' | 'true' | 'false';
+ export interface BaseLayerOptions {
+diff --git a/src/app/model/random-layout/random-layout.ts b/src/app/model/random-layout/random-layout.ts
+index 4b044ea..2d4c897 100644
+--- a/src/app/model/random-layout/random-layout.ts
++++ b/src/app/model/random-layout/random-layout.ts
+@@ -36,7 +36,7 @@ export function generateRandomMapping(
+ 	const baseLayerMode = mode === 'random' ? getRandomMode() : mode;
+ 	let mapping: Mapping = [];
+ 	let passes = 0;
+-	while (mapping.length !== 144 || !hasMultipleLevels(mapping)) {
++	while (mapping.length !== TARGET_COUNT || !hasMultipleLevels(mapping)) {
+ 		mapping = generateRandomMappingRaw(symmetricX, symmetricY, baseLayerMode);
+ 		passes++;
+ 		if (passes > maxMappingPasses) {
