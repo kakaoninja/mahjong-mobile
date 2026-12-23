@@ -11,9 +11,9 @@ export interface Table {
 }
 
 /** Layer offset: higher layers shift up and left, in stone widths. */
-const K = 0.04;
+const K = 0.09;
 /** Visible stone edge on the right and bottom, in stone widths. */
-const E = 0.05;
+const E = 0.09;
 /** Stone height per stone width. */
 const RATIO = 4 / 3;
 /** Holder slot pitch, in stone widths. */
@@ -86,8 +86,9 @@ function sameSpot(a: Spot | null, b: Spot | null): boolean {
   return !!a && !!b && a.place === b.place && a.side === b.side && a.x === b.x && a.y === b.y && a.z === b.z && a.slot === b.slot;
 }
 
+/** Within a layer, x + y puts each stone over the edges of its left and upper neighbours, also when they are half a stone apart. */
 function zOf(sp: Spot): number {
-  return sp.place === 'holder' ? HOLDER_Z + sp.slot : sp.z * 1000 + sp.y * 10 + sp.x;
+  return sp.place === 'holder' ? HOLDER_Z + sp.slot : sp.z * 1000 + sp.x + sp.y;
 }
 
 function translate(left: number, top: number): string {

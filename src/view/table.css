@@ -34,13 +34,18 @@
   inset: 0;
   border-radius: 9%;
   background: #f6f0de;
-  /* Rim of the face, side of the stone, outline of its bottom edge, contact shadow, soft shadow. */
+  /* Rim of the face, side of the stone (in steps, so its corners stay closed), outline of its bottom edge, then a soft shadow to all sides:
+     around the top, around the bottom, and a wide one around both. */
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    calc(var(--edge, 3px) * 0.25) calc(var(--edge, 3px) * 0.25) 0 #b7a77f,
+    calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 #b7a77f,
+    calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 #b7a77f,
     var(--edge, 3px) var(--edge, 3px) 0 #b7a77f,
     calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #6b5d3c,
-    calc(var(--edge, 3px) + 2px) calc(var(--edge, 3px) + 3px) 4px rgba(0, 0, 0, 0.45),
-    calc(var(--edge, 3px) + 4px) calc(var(--edge, 3px) + 6px) 10px rgba(0, 0, 0, 0.3);
+    0 0 5px 1px rgba(0, 0, 0, 0.4),
+    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4),
+    calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.35);
 }
 
 .face {
