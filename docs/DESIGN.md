@@ -61,6 +61,13 @@ The holder always has 4 slots.
 | Easy | 48 | 2-3 | about 10% | at least 90% |
 | Medium | 72 | 3-4 | about 20% | 50-80% |
 | Hard | 100 | 4-5 | about 40% | below 40% |
+| Extreme | 120 | 5-6 | 40 stones, as many as Hard | below 5% |
+
+Extreme is also dealt differently:
+
+- The four stones of one face are never all visible at the start.
+- The partner of a stone that is free at the start is usually blocked. Pairs that are open at the start are allowed.
+- The winning path fills 3 of the 4 holder slots.
 
 **Bot win rate** decides whether a deal is hard enough. The bot sees all faces, takes any available pair,
 and otherwise moves a random free stone to the holder. Deal candidates and keep one inside the range.
@@ -80,7 +87,7 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 | Moment | Shown |
 |---|---|
 | Opening the app with a running game | That game, exactly as it was left |
-| Opening the app without one | A plain choice of three levels |
+| Opening the app without one | A plain choice of four levels |
 | Win | A simple panel with "New game" |
 | Loss | A simple panel with "Try again" (same deal) and "New game" |
 

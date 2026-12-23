@@ -103,7 +103,7 @@ async function installOnline(page: Page, site: Site) {
   expect(cached).toEqual(expect.arrayContaining(expected));
 }
 
-async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard') {
+async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extreme') {
   await tap(page.getByRole('button', { name: level, exact: true }));
   await expect(page.locator('.table-host')).toBeVisible();
 }
@@ -180,7 +180,7 @@ test.describe('installed app', () => {
     await expect(offline.getByRole('heading', { name: 'Mahjong' })).toBeVisible();
     await page.close();
 
-    for (const level of ['Easy', 'Medium', 'Hard'] as const) {
+    for (const level of ['Easy', 'Medium', 'Hard', 'Extreme'] as const) {
       await offline.evaluate(() => localStorage.clear());
       await offline.reload();
       await startGame(offline, level);

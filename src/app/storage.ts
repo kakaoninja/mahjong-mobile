@@ -16,7 +16,7 @@ export interface Count {
 
 export type Stats = Record<Level, Count>;
 
-const LEVELS: readonly Level[] = ['easy', 'medium', 'hard'];
+const LEVELS: readonly Level[] = ['easy', 'medium', 'hard', 'extreme'];
 
 /** localStorage, or a memory stand-in when the browser blocks it. The game then lasts only until reload. */
 export function deviceStore(): KeyValue {

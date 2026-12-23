@@ -1,4 +1,4 @@
-export type Level = 'easy' | 'medium' | 'hard';
+export type Level = 'easy' | 'medium' | 'hard' | 'extreme';
 
 /** Number of slots in the holder. */
 export const HOLDER_SLOTS = 4;
@@ -18,8 +18,8 @@ export interface Deal {
   readonly faces: readonly number[];
   /** Whether each stone lies upside-down at the start. */
   readonly upsideDown: readonly boolean[];
-  /** Construction order: removing these pairs in sequence clears the board. */
-  readonly solution: readonly (readonly [number, number])[];
+  /** A winning path: moving the stones off the board in this order clears the board and the holder. */
+  readonly solution: readonly number[];
 }
 
 /** Plain JSON data, never mutated. */

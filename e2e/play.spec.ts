@@ -28,18 +28,19 @@ async function moveToHolder(page: import('@playwright/test').Page, s: number) {
   await expect(stone(page, s)).toHaveAttribute('data-place', 'holder');
 }
 
-const level = (page: import('@playwright/test').Page, name: 'Easy' | 'Medium' | 'Hard') =>
+const level = (page: import('@playwright/test').Page, name: 'Easy' | 'Medium' | 'Hard' | 'Extreme') =>
   page.getByRole('button', { name, exact: true });
 const resultPanel = (page: import('@playwright/test').Page) => page.locator('.result:not([hidden])');
 const newGame = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'New game' });
 const tryAgain = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'Try again' });
 
 test.describe('level choice', () => {
-  test('with no running game, three levels are offered and no stone is shown', async ({ page }) => {
+  test('with no running game, four levels are offered and no stone is shown', async ({ page }) => {
     await open(page);
     await expect(level(page, 'Easy')).toBeVisible();
     await expect(level(page, 'Medium')).toBeVisible();
     await expect(level(page, 'Hard')).toBeVisible();
+    await expect(level(page, 'Extreme')).toBeVisible();
     await expect(liveStones(page)).toHaveCount(0);
   });
 
@@ -47,6 +48,7 @@ test.describe('level choice', () => {
     ['Easy', 48],
     ['Medium', 72],
     ['Hard', 100],
+    ['Extreme', 120],
   ] as const) {
     test(`starting ${name} shows ${count} stones and saves the new game`, async ({ page }) => {
       await open(page);
@@ -239,6 +241,7 @@ test.describe('pairs, flips and results', () => {
       easy: { played: 1, won: 1 },
       medium: { played: 0, won: 0 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
   });
 
@@ -267,6 +270,7 @@ test.describe('pairs, flips and results', () => {
       easy: { played: 2, won: 0 },
       medium: { played: 0, won: 0 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
   });
 
@@ -278,7 +282,8 @@ test.describe('pairs, flips and results', () => {
     const solution = (await readGame(page))!.deal.solution;
     let remaining = 48;
 
-    for (const [a, b] of solution) {
+    for (let i = 0; i < solution.length; i += 2) {
+      const [a, b] = [solution[i], solution[i + 1]];
       // The first stone goes to the holder. An upside-down stone is flipped first, then tapped again.
       await moveToHolder(page, a);
       // The second stone pairs with the holder. An upside-down one flips and pairs in one tap.
@@ -292,6 +297,7 @@ test.describe('pairs, flips and results', () => {
       easy: { played: 1, won: 1 },
       medium: { played: 0, won: 0 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
     expect(await readGame(page)).toBeNull();
   });
@@ -327,6 +333,7 @@ test.describe('saving and reloading', () => {
       easy: { played: 1, won: 1 },
       medium: { played: 0, won: 0 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
   });
 });
@@ -349,6 +356,7 @@ test.describe('menu', () => {
     await expect(dialog.locator('tbody tr').nth(0)).toHaveText(/Easy\s*3\s*1/);
     await expect(dialog.locator('tbody tr').nth(1)).toHaveText(/Medium\s*2\s*0/);
     await expect(dialog.locator('tbody tr').nth(2)).toHaveText(/Hard\s*0\s*0/);
+    await expect(dialog.locator('tbody tr').nth(3)).toHaveText(/Extreme\s*0\s*0/);
     const creditLinks = dialog.locator('.credits a');
     await expect(creditLinks).toHaveCount(2);
     for (const link of await creditLinks.all()) {

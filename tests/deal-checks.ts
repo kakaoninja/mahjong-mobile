@@ -1,15 +1,17 @@
 import { expect } from 'vitest';
 import { isFree, neighbours } from '../src/game/free';
+import { newGame, tapStone } from '../src/game/rules';
 import type { Deal, Level } from '../src/game/types';
 
 export const DEALS_PER_LEVEL = 30;
 export const TEST_TIMEOUT_MS = 60_000;
 
 /** Expected shape per level, written out from docs/DESIGN.md. */
-export const LEVEL_CHECKS: Record<Level, { stones: number; layers: [number, number]; upsideDownShare: number }> = {
-  easy: { stones: 48, layers: [2, 3], upsideDownShare: 0.1 },
-  medium: { stones: 72, layers: [3, 4], upsideDownShare: 0.2 },
-  hard: { stones: 100, layers: [4, 5], upsideDownShare: 0.4 },
+export const LEVEL_CHECKS: Record<Level, { stones: number; layers: [number, number]; upsideDown: number }> = {
+  easy: { stones: 48, layers: [2, 3], upsideDown: 5 },
+  medium: { stones: 72, layers: [3, 4], upsideDown: 14 },
+  hard: { stones: 100, layers: [4, 5], upsideDown: 40 },
+  extreme: { stones: 120, layers: [5, 6], upsideDown: 40 },
 };
 
 /** Asserts every rule a generated deal must meet, and replays its solution. */
@@ -43,7 +45,7 @@ export function checkDeal(deal: Deal, level: Level): void {
     }
   }
 
-  expect(upsideDown.filter(Boolean)).toHaveLength(Math.round(n * expected.upsideDownShare));
+  expect(upsideDown.filter(Boolean)).toHaveLength(expected.upsideDown);
 
   const counts = new Map<number, number>();
   for (const face of faces) {
@@ -55,20 +57,52 @@ export function checkDeal(deal: Deal, level: Level): void {
     expect(count % 2, `face ${face} appears ${count} times`).toBe(0);
   }
 
-  // Replay: both stones of a pair must be free before either is removed.
-  const all = neighbours(positions);
-  const gone = positions.map(() => false);
-  const removed = new Set<number>();
-  expect(solution).toHaveLength(n / 2);
-  for (const [a, b] of solution) {
-    expect(a).not.toBe(b);
-    expect(faces[a]).toBe(faces[b]);
-    expect(isFree(all, gone, a), `stone ${a} is not free`).toBe(true);
-    expect(isFree(all, gone, b), `stone ${b} is not free`).toBe(true);
-    gone[a] = true;
-    gone[b] = true;
-    removed.add(a);
-    removed.add(b);
+  // Replay by the rules of the game. An upside-down stone without a partner in the holder needs a second tap.
+  expect(new Set(solution).size).toBe(n);
+  let state = newGame(deal);
+  let mostHeld = 0;
+  for (const s of solution) {
+    state = tapStone(state, s).state;
+    if (!state.gone[s]) state = tapStone(state, s).state;
+    expect(state.gone[s], `stone ${s} did not leave the board`).toBe(true);
+    mostHeld = Math.max(mostHeld, state.holder.length);
   }
-  expect(removed.size).toBe(n);
+  expect(state.status).toBe('won');
+
+  if (level === 'extreme') {
+    expect(mostHeld).toBe(3);
+    checkBuried(deal);
+  }
+}
+
+/** Extreme only: no face shows all 4 stones, and most free stones are completed by a blocked one. */
+function checkBuried({ positions, faces, solution }: Deal): void {
+  const covered = ([z, x, y]: Deal['positions'][number]) =>
+    [0, 1].every((dx) =>
+      [0, 1].every((dy) =>
+        positions.some((q) => q[0] > z && [0, 1].includes(x + dx - q[1]) && [0, 1].includes(y + dy - q[2])),
+      ),
+    );
+  const shown = faces.filter((_, i) => !covered(positions[i]));
+  for (const face of new Set(shown)) {
+    expect(shown.filter((f) => f === face).length, `visible stones of face ${face}`).toBeLessThan(4);
+  }
+
+  const all = neighbours(positions);
+  const start = positions.map(() => false);
+  const waiting = new Map<number, number>();
+  let free = 0;
+  let buried = 0;
+  for (const s of solution) {
+    const partner = waiting.get(faces[s]);
+    if (partner === undefined) {
+      waiting.set(faces[s], s);
+      continue;
+    }
+    waiting.delete(faces[s]);
+    const count = [s, partner].filter((i) => isFree(all, start, i)).length;
+    free += count;
+    if (count === 1) buried++;
+  }
+  expect(buried / free).toBeGreaterThan(0.5);
 }

@@ -6,6 +6,7 @@ const LEVELS: readonly { level: Level; label: string }[] = [
   { level: 'easy', label: 'Easy' },
   { level: 'medium', label: 'Medium' },
   { level: 'hard', label: 'Hard' },
+  { level: 'extreme', label: 'Extreme' },
 ];
 
 /**

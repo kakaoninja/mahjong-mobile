@@ -29,8 +29,9 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Every animation starts fast and settles softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const HOLDER_Z = 5000;
-const LEAVING_Z = 6000;
+/** Above the highest board layer: 6 layers of 1000 each. */
+const HOLDER_Z = 6000;
+const LEAVING_Z = 7000;
 const PEEK_Z = 9000;
 
 type Place = 'board' | 'holder';

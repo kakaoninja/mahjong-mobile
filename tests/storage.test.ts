@@ -25,7 +25,7 @@ const game: GameState = {
     ],
     faces: [3, 3],
     upsideDown: [false, true],
-    solution: [[0, 1]],
+    solution: [0, 1],
   },
   gone: [false, false],
   holder: [0],
@@ -83,6 +83,7 @@ describe('statistics', () => {
       easy: { played: 0, won: 0 },
       medium: { played: 0, won: 0 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
   });
 
@@ -96,6 +97,7 @@ describe('statistics', () => {
       easy: { played: 3, won: 1 },
       medium: { played: 0, won: 0 },
       hard: { played: 1, won: 1 },
+      extreme: { played: 0, won: 0 },
     });
   });
 
@@ -114,6 +116,7 @@ describe('statistics', () => {
       easy: { played: 0, won: 0 },
       medium: { played: 2, won: 1 },
       hard: { played: 0, won: 0 },
+      extreme: { played: 0, won: 0 },
     });
     store.setItem(STATS_KEY, '{nope');
     expect(loadStats(store).medium).toEqual({ played: 0, won: 0 });
