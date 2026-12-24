@@ -14,7 +14,7 @@ export default defineConfig({
   projects: [
     { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
-    // Firefox runs only the animation measurements; isMobile is not supported there.
-    { name: 'firefox', testMatch: /animation\.spec\.ts/, use: { browserName: 'firefox', viewport: { width: 1280, height: 800 } } },
+    // Firefox runs only the animation measurements and the start of the fall; isMobile is not supported there.
+    { name: 'firefox', testMatch: /(animation|fall)\.spec\.ts/, use: { browserName: 'firefox', viewport: { width: 1280, height: 800 } } },
   ],
 });

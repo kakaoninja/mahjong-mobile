@@ -85,6 +85,8 @@ interface Geo {
   w: number;
   holderLeft: number;
   holderTop: number;
+  /** From one holder slot to the next. */
+  pitch: number;
   boardLeft: number;
   boardTop: number;
 }
@@ -139,6 +141,14 @@ function zOf(sp: Spot): number {
 /** A shadow lies under every stone of its own layer and over the layer below. */
 function shadowOf(sp: Spot): number {
   return sp.place === 'holder' ? HOLDER_Z - 1 : sp.z * 1000 - 1;
+}
+
+/**
+ * The nearest whole device pixel. Browsers may draw a resting stone on whole pixels but a moving one in between,
+ * so a stone that rests on a whole pixel is in the same place when an animation starts.
+ */
+function snap(px: number): number {
+  return Math.round(px * devicePixelRatio) / devicePixelRatio;
 }
 
 function translate(left: number, top: number): string {
@@ -319,28 +329,30 @@ export function createTable(
       w = Math.min(byWidth, byHeight(band));
     }
 
-    const holderLeft = padL + W / 2 - (HOLDER_WIDTH / 2) * w;
-    const holderTop = padT + band;
+    const holderLeft = snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w);
+    const holderTop = snap(padT + band);
     const areaTop = holderTop + RATIO * w + GAP;
     const areaH = padT + H - MARGIN - areaTop;
     return {
       w,
       holderLeft,
       holderTop,
+      pitch: snap(PITCH * w),
       boardLeft: padL + (W - bw * w) / 2 - minX * w,
       boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
     };
   }
 
   function holderPixel(g: Geo, slot: number): { left: number; top: number } {
-    return { left: g.holderLeft + slot * PITCH * g.w, top: g.holderTop };
+    return { left: g.holderLeft + slot * g.pitch, top: g.holderTop };
   }
 
+  /** Where a stone rests: always on whole device pixels. */
   function pixel(g: Geo, sp: Spot): { left: number; top: number } {
     if (sp.place === 'holder') return holderPixel(g, sp.slot);
     return {
-      left: g.boardLeft + (sp.x / 2 - sp.z * K) * g.w,
-      top: g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w,
+      left: snap(g.boardLeft + (sp.x / 2 - sp.z * K) * g.w),
+      top: snap(g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w),
     };
   }
 
@@ -481,7 +493,10 @@ export function createTable(
           const { left, top } = holderPixel(g, at);
           return { left: left - K * g.w, top: top - K * g.w };
         };
-        const beside = (gap: number) => raised(mid + (side * (1 + gap)) / 2 / PITCH);
+        const beside = (gap: number) => {
+          const { left, top } = raised(mid);
+          return { left: left + ((side * (1 + gap)) / 2) * g.w, top };
+        };
         // As on the board, the right stone lies over the side edge of the left one.
         leave(p, slot, holderPixel(g, slot), raised(slot), beside(0), beside(CLANK_GAP), LEAVING_Z + side, flipMs, glideMs.get(s)!, meetFrom, pairMs, spotOf(prev, s)!);
         return;
