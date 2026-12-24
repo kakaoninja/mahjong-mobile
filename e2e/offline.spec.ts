@@ -87,7 +87,6 @@ function watchErrors(context: import('@playwright/test').BrowserContext, page: P
 async function installOnline(page: Page, site: Site) {
   await page.goto(site.origin + MOUNT);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  // Nothing calls clients.claim(), so the first page is only controlled after a reload.
   await page.reload();
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 
@@ -206,7 +205,7 @@ test.describe('installed app', () => {
     expect(errors, 'console and page errors').toEqual([]);
   });
 
-  test('a changed service worker waits and does not reload a running game', async ({ context, page }) => {
+  test('a new version takes over when the app comes back into view and keeps the running game', async ({ context, page }) => {
     await context.addInitScript(recordPointerUp);
     const errors: string[] = [];
     watchErrors(context, page, errors);
@@ -217,27 +216,20 @@ test.describe('installed app', () => {
       await makeMoves(page, 1);
       const game = await readGame(page);
       const shape = await snapshot(page);
-      // A marker that a reload would wipe out.
-      await page.evaluate(() => {
-        (window as unknown as { kept: boolean }).kept = true;
-      });
 
-      const sw = await readFile(join(DIST, 'sw.js'));
-      site.overrides.set('sw.js', Buffer.concat([sw, Buffer.from(`\n// update ${Date.now()}\n`)]));
-      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
-      await expect
-        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state))
-        .toBe('installed');
+      // The new version differs in index.html, and so in the revision the service worker lists for it.
+      const html = await readFile(join(DIST, 'index.html'), 'utf8');
+      const sw = await readFile(join(DIST, 'sw.js'), 'utf8');
+      const newSw = sw.replace(/(url:"index\.html",revision:")[^"]+/, '$1new-version');
+      expect(newSw).not.toBe(sw);
+      site.overrides.set('index.html', Buffer.from(html.replace('<title>Mahjong<', '<title>Mahjong new<')));
+      site.overrides.set('sw.js', Buffer.from(newSw));
 
-      // Still waiting after a while, and the open page is untouched.
-      await page.waitForTimeout(1500);
-      expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state)).toBe(
-        'installed',
-      );
-      expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
-      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(page).toHaveTitle('Mahjong new');
+      await expect(page.locator('.table-host')).toBeVisible();
       expect(await readGame(page)).toEqual(game);
-      expect(await snapshot(page)).toEqual(shape);
+      await expect.poll(() => snapshot(page)).toEqual(shape);
     } finally {
       await site.close();
     }

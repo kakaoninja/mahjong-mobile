@@ -5,9 +5,8 @@ export default defineConfig({
   base: '/mahjong-mobile/',
   plugins: [
     VitePWA({
-      // A new version waits until every tab is closed. It never reloads a running game.
-      registerType: 'prompt',
-      injectRegister: 'script-defer',
+      // A new version takes over at once and reloads the page. The running game is saved after every move.
+      registerType: 'autoUpdate',
       manifest: {
         name: 'Mahjong',
         short_name: 'Mahjong',
