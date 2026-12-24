@@ -19,7 +19,9 @@ const K = 0.09;
 /** Visible stone edge on the right and bottom, in stone widths. */
 const E = 0.09;
 /** Thickness of a stone, and radius of its corners as in table.css, in stone widths. Seen from almost above, only its edge shows of the thickness. */
-const THICK = 0.4;
+const THICK = 0.2;
+/** How far a turning stone is shifted per depth when it stands on its edge. More would slant it visibly. */
+const TURN_SHIFT = 0.225;
 const RADIUS = 0.09;
 /** Stone height per stone width. */
 const RATIO = 4 / 3;
@@ -36,8 +38,10 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** A glide to the holder and a flip ease in and out. */
+/** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
+/** A flip eases out gently. With EASE it would be past its side after two or three frames. */
+const FLIP_EASE = 'ease-out';
 /** A glide takes longer for a longer way, but less than in proportion: ms for one stone width, times the square root of the widths. */
 const GLIDE_MS = 120;
 const glideTime = (from: Pixel, to: Pixel, g: Geo) => GLIDE_MS * Math.sqrt(Math.hypot(to.left - from.left, to.top - from.top) / g.w);
@@ -210,8 +214,7 @@ function flip(p: Piece) {
   const solid = document.createElement('div');
   solid.className = 'solid';
   // The shift per depth. The centre of the stone lies half its edge right of and below the centre of its face.
-  const shift = E / THICK;
-  solid.style.transform = `translate(${(E * w) / 2}px, ${(E * w) / 2}px) matrix3d(1, 0, 0, 0, 0, 1, 0, 0, ${-shift}, ${-shift}, 1, 0, 0, 0, 0, 1)`;
+  const seen = (shift: number) => `translate(${(E * w) / 2}px, ${(E * w) / 2}px) matrix3d(1, 0, 0, 0, 0, 1, 0, 0, ${-shift}, ${-shift}, 1, 0, 0, 0, 0, 1)`;
   const turn = document.createElement('div');
   turn.className = 'turn';
   for (const side of ['face', 'back'] as const) {
@@ -233,11 +236,14 @@ function flip(p: Piece) {
   p.el.append(solid);
 
   const end = p.el.dataset.side === 'back' ? 180 : 0;
-  const timing = { duration: MS, easing: IN_OUT_EASE };
+  const timing = { duration: MS, easing: FLIP_EASE };
   turn.animate([{ transform: `rotateY(${end - 180}deg)` }, { transform: `rotateY(${end}deg)` }], timing).onfinish = () => solid.remove();
+  const angles = Array.from({ length: 19 }, (_, i) => (i * Math.PI) / 18);
+  // Lying, the stone shows its usual edge.
+  const views = angles.map((a) => ({ transform: seen(E / THICK + (TURN_SHIFT - E / THICK) * Math.sin(a)) }));
+  solid.animate(views, timing);
   // The shadow is as wide as the turning stone.
-  const widths = Array.from({ length: 19 }, (_, i) => {
-    const a = (i * Math.PI) / 18;
+  const widths = angles.map((a) => {
     return { transform: `scaleX(${Math.abs(Math.cos(a)) + THICK * Math.sin(a)})` };
   });
   p.shadow.firstElementChild!.animate(widths, timing);

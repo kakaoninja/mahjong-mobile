@@ -3,10 +3,12 @@ import type { GameState } from '../src/game/types';
 import { centre, emptyPoint, expect, glideMs, open, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
 import type { Page } from '@playwright/test';
 
-/** Flips and the way back from a peek last this long, in ms. The way back eases out; a flip and a glide to the holder ease in and out. */
+/** Flips and the way back from a peek last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
 const MS = 300;
 const EASE = [0.22, 1, 0.36, 1] as const;
 const IN_OUT_EASE = [0.45, 0, 0.55, 1] as const;
+/** CSS ease-out. */
+const FLIP_EASE = [0, 0, 0.58, 1] as const;
 /** A stone of a new game flies this long. The last one starts after FLY_DOUBLING_MS per doubling of the stones. */
 const FLY_MS = 800;
 const FLY_DOUBLING_MS = 250;
@@ -172,9 +174,9 @@ for (const [name, stones] of [
 
     const back = free.find((s) => upsideDown[s]);
     if (back !== undefined) {
-      await run('flip', back, 'turn', MS, () => tap(stone(page, back)), IN_OUT_EASE);
+      await run('flip', back, 'turn', MS, () => tap(stone(page, back)), FLIP_EASE);
       const outside = await emptyPoint(page);
-      await run('turn back', back, 'turn', MS, () => tapAt(page, outside.x, outside.y), IN_OUT_EASE);
+      await run('turn back', back, 'turn', MS, () => tapAt(page, outside.x, outside.y), FLIP_EASE);
     }
 
     // Follow the winning path up to its first pair. In Extreme the partner of the first stone comes much later.
@@ -187,7 +189,7 @@ for (const [name, stones] of [
         await run('pair', s, 'pair', (upsideDown[s] ? 2 : 1) * MS + 50 + 100 + (await glideMs(page, s, holder.length)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
         break;
       }
-      if (upsideDown[s]) await run(`${step} flip`, s, 'turn', MS, () => tap(stone(page, s)), IN_OUT_EASE);
+      if (upsideDown[s]) await run(`${step} flip`, s, 'turn', MS, () => tap(stone(page, s)), FLIP_EASE);
       await run(`${step} glide`, s, 'place', await glideMs(page, s, holder.length), () => tap(stone(page, s)), IN_OUT_EASE);
       holder.push(s);
     }

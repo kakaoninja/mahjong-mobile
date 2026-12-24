@@ -815,7 +815,8 @@ function checkFlip({ stone, shadow, wall }: Awaited<ReturnType<typeof sampleFlip
   expect(stone.length, 'frames sampled during the flip').toBeGreaterThanOrEqual(5);
   for (const [x, y] of stone) expect(Math.hypot(x, y), 'the stone turns around its centre').toBeLessThan(1);
   for (const x of shadow) expect(Math.abs(x)).toBeLessThan(0.5);
-  expect(Math.max(...wall), 'the side shows').toBeGreaterThan(0.3);
+  expect(Math.max(...wall), 'the side shows').toBeGreaterThan(0.15);
+  expect(Math.max(...wall), 'but stays slim').toBeLessThan(0.3);
 }
 
 test.describe('animations', () => {
