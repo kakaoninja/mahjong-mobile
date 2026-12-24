@@ -30,17 +30,22 @@ Only free stones react. A blocked stone does nothing at all when tapped or dragg
 | Action | Result |
 |---|---|
 | Tap a free face-up stone, partner in the holder | The pair is removed |
-| Tap a free face-up stone, partner is the flipped stone | Both are removed, with no second tap on the flipped stone |
-| Tap a free face-up stone, no partner in either place | It goes to the holder; any flipped stone turns back |
+| Tap a free face-up stone, partner is the flipped stone, at least 2 open slots | Both are removed, with no second tap on the flipped stone |
+| Tap a free face-up stone, no partner in either place, or its partner is the flipped stone but only 1 slot is open | It goes to the holder; any flipped stone turns back |
 | Tap a free upside-down stone, partner in the holder | It flips and the pair is removed automatically |
-| Tap a free upside-down stone, no partner in the holder | It becomes the flipped stone; a previous one turns back |
-| Tap the flipped stone | It goes to the holder |
+| Tap a free upside-down stone that was seen before, partner is the flipped stone, at least 2 open slots | It flips and both are removed |
+| Tap any other free upside-down stone | It becomes the flipped stone; a previous one turns back |
+| Tap the flipped stone, partner is the upside-down stone that turned back when it was flipped, at least 2 open slots | The partner flips and both are removed |
+| Tap the flipped stone otherwise | It goes to the holder |
 | Tap outside the stones | The flipped stone turns back |
 | Tap a blocked stone | Nothing; the flipped stone stays open |
 | Drag a free stone | Peek. On release it always glides back |
 
 - At most one stone is flipped at any time.
-- Two matching upside-down stones are paired by flipping one, tapping it into the holder, then flipping the other.
+- An upside-down stone counts as seen once it has been flipped. Peeking does not count.
+- Two matching upside-down stones A and B take 2 taps if the second one was seen before (A, B), otherwise 3 in any order (A, B, B or A, B, A).
+  Taking one into the holder first stays possible.
+- Two stones that both come from the board need 2 open slots. With 3 stones in the holder they do not pair by themselves.
 - A peek is not a turn: it changes nothing and does not turn back the flipped stone.
   An upside-down stone keeps its face hidden while dragged, and an upside-down stone underneath shows only its back.
 - Stones in the holder cannot be taken back. *(default)* Tapping the holder counts as tapping outside the stones.
@@ -73,6 +78,8 @@ Extreme is also dealt differently:
 and otherwise moves a random free stone to the holder. Deal candidates and keep one inside the range.
 *(default)* After a capped number of candidates, use the closest one, which must still be solvable.
 
+A toggle below the level choice turns upside-down stones off for new games. It is on at first and is remembered.
+
 Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 
 ## Screen and controls
@@ -87,7 +94,7 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 | Moment | Shown |
 |---|---|
 | Opening the app with a running game | That game, exactly as it was left |
-| Opening the app without one | A plain choice of four levels |
+| Opening the app without one | A plain choice of four levels, with the toggle for upside-down stones below |
 | Win | A simple panel with "New game" |
 | Loss | All stones fall off the screen, then a simple panel with "Try again" (same deal) and "New game" |
 
@@ -95,18 +102,42 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 
 - Calm and traditional: classic faces on ivory stones with dimmed light blue backs, muted dark green table. One theme only.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
+  A shadow only falls on lower layers and the table, never on stones of the same height.
+- The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
+- The back cover has the same padding on all sides and the same corner radius as the stone.
 - Blocked stones are not dimmed.
-- Exactly four animations during play, 0.3 s each with a soft ease-out: glide to the holder, pair fades out, stone flips, peeked stone glides back.
-  Matching stones also glide to the holder first, meet there, and then fade out.
-  They never block the next tap.
-- A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with an ease-in.
-  A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast.
+- Exactly five animations during play, 0.3 s each unless noted: glide to the holder, two matching stones clank together,
+  pair bounces apart and fades out, stone flips, peeked stone glides back. They run at the same speed in every browser.
+  A pair plays them in order: upside-down stones flip where they lie, each stone from the board glides to an open slot
+  and waits there for the other, both rest there for 0.05 s,
+  both rise by one layer (up and left, as on the board) in 0.1 s while their shadows move on to the other holder stones, without a jump,
+  the two speed up towards each other until they touch side by side, never on top of each other
+  (always at the same speed, so the time follows from the distance: 0.3 s from the first to the last slot, less for nearer slots),
+  then bounce apart to a small gap while they fade out. Meanwhile the holder closes its gaps.
+  A glide to the holder eases in and out. A longer way takes longer, but less than in proportion:
+  0.12 s times the square root of the way in stone widths.
+  A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
+  Its side shows while it turns. It eases in and out too.
+  The others settle with a soft ease-out; only the way to the clank speeds up. The bounce and the fade share the same, gentler ease-out.
+  A released stone glides back in its own layer. These five never block the next tap.
+- A tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
+  a stone or turning it back, always count at once.
+- A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
+  A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast, in its own layer.
+- A new game, also a "Try again", builds itself up as the reverse of that: the stones fly in from off the screen, each from a random direction,
+  with a clear ease-out. Most come at the start and the last ones one by one. A stone comes only after every stone that has to be there before it: played backwards, only free stones leave.
+  It flies in its own layer.
+  Opening the app with a running game shows it at once, without this animation.
+- Nothing on the table can be tapped or dragged during the start and the end animation.
+  Flying and falling stones keep their z level, and their wide soft shadow stays on them unchanged.
+  They have no dark outline: it fades out as a stone starts to fall and fades in as it lands, never at once.
 - No particles, screen shake, sound or vibration.
 - English only, with very little text.
 
 ## Remembered on the device
 
 - The running game, saved after every move.
+- Whether new games have upside-down stones.
 - Games played and won, per level. *(default)* Every finished game counts, including a "Try again".
 
 ## Hosting
@@ -117,4 +148,4 @@ at `https://kakaoninja.github.io/mahjong-mobile/`. Installable from the browser 
 ## Not in scope
 
 Undo, hints, shuffle, score, combos, timer, zoom, pan, dark mode, sound, vibration, translations,
-accounts, backend, analytics, layout picker, tile sets, settings.
+accounts, backend, analytics, layout picker, tile sets, settings other than the toggle for upside-down stones.

@@ -26,57 +26,94 @@ export function newGame(deal: Deal): GameState {
     gone: deal.positions.map(() => false),
     holder: [],
     flipped: null,
+    seen: deal.positions.map(() => false),
+    previous: null,
     status: 'playing',
   };
 }
 
 const idle = (state: GameState): MoveResult => ({ state, events: [] });
 
+const flip = (stone: number): GameEvent => ({ type: 'flip', stone });
+
 const pair = (a: number, b: number): GameEvent => ({ type: 'pair', stones: [a, b] });
 
+type Patch = Partial<Pick<GameState, 'holder' | 'flipped' | 'previous' | 'seen'>>;
+
 /** Builds the next state. The status follows from the holder: empty and cleared is a win, full is a loss. */
-function next(
-  state: GameState,
-  leaving: readonly number[],
-  holder: readonly number[],
-  flipped: number | null,
-  events: GameEvent[],
-): MoveResult {
+function next(state: GameState, leaving: readonly number[], events: GameEvent[], patch: Patch): MoveResult {
   const gone = state.gone.map((g, i) => g || leaving.includes(i));
+  const holder = patch.holder ?? state.holder;
   let status: GameState['status'] = 'playing';
   if (holder.length === 0 && gone.every(Boolean)) status = 'won';
   else if (holder.length === HOLDER_SLOTS) status = 'lost';
-  return { state: { ...state, gone, holder, flipped, status }, events };
+  return { state: { ...state, ...patch, gone, status }, events };
 }
 
 export function tapStone(state: GameState, stone: number): MoveResult {
   if (!canTap(state, stone)) return idle(state);
-  const { deal, holder, flipped } = state;
+  const { deal, holder, flipped, previous } = state;
   const sameFace = (s: number) => deal.faces[s] === deal.faces[stone];
   const holderPartner = holder.find(sameFace);
-  const faceUp = !deal.upsideDown[stone] || flipped === stone;
+  // Two stones from the board need two open slots.
+  const room = holder.length <= HOLDER_SLOTS - 2;
+  const backUp = deal.upsideDown[stone] && flipped !== stone;
   const otherFlipped = flipped !== null && flipped !== stone ? flipped : null;
   const turnBack: GameEvent[] = otherFlipped === null ? [] : [{ type: 'turnBack', stone: otherFlipped }];
-
-  if (!faceUp) {
-    // Upside-down stones always flip, and the previous flipped stone turns back.
-    const flip: GameEvent[] = [...turnBack, { type: 'flip', stone }];
-    if (holderPartner === undefined) return next(state, [], holder, stone, flip);
-    const rest = holder.filter((s) => s !== holderPartner);
-    return next(state, [stone, holderPartner], rest, null, [...flip, pair(stone, holderPartner)]);
-  }
+  const seen = state.seen.map((v, i) => v || i === stone);
 
   if (holderPartner !== undefined) {
     const rest = holder.filter((s) => s !== holderPartner);
-    const open = flipped === stone ? null : flipped;
-    return next(state, [stone, holderPartner], rest, open, [pair(stone, holderPartner)]);
+    const done = pair(stone, holderPartner);
+    const open = flipped === stone;
+    if (backUp) {
+      return next(state, [stone, holderPartner], [...turnBack, flip(stone), done], {
+        holder: rest,
+        flipped: null,
+        previous: null,
+        seen,
+      });
+    }
+    return next(state, [stone, holderPartner], [done], {
+      holder: rest,
+      flipped: open ? null : flipped,
+      previous: open ? null : previous,
+    });
   }
 
-  if (otherFlipped !== null && sameFace(otherFlipped)) {
-    return next(state, [stone, otherFlipped], holder, null, [pair(stone, otherFlipped)]);
+  if (backUp) {
+    if (state.seen[stone] && flipped !== null && sameFace(flipped) && room) {
+      return next(state, [stone, flipped], [flip(stone), pair(stone, flipped)], {
+        flipped: null,
+        previous: null,
+        seen,
+      });
+    }
+    return next(state, [], [...turnBack, flip(stone)], { flipped: stone, previous: otherFlipped, seen });
   }
 
-  return next(state, [stone], [...holder, stone], null, [...turnBack, { type: 'toHolder', stone }]);
+  if (flipped === stone) {
+    if (previous !== null && sameFace(previous) && room) {
+      return next(state, [stone, previous], [flip(previous), pair(stone, previous)], {
+        flipped: null,
+        previous: null,
+      });
+    }
+    return next(state, [stone], [{ type: 'toHolder', stone }], {
+      holder: [...holder, stone],
+      flipped: null,
+      previous: null,
+    });
+  }
+
+  if (flipped !== null && sameFace(flipped) && room) {
+    return next(state, [stone, flipped], [pair(stone, flipped)], { flipped: null, previous: null });
+  }
+  return next(state, [stone], [...turnBack, { type: 'toHolder', stone }], {
+    holder: [...holder, stone],
+    flipped: null,
+    previous: null,
+  });
 }
 
 /** The order in which a lost game falls apart: random, but a board stone only falls once it is free. */
@@ -98,5 +135,5 @@ export function fallOrder(state: GameState): number[] {
 
 export function tapOutside(state: GameState): MoveResult {
   if (state.status !== 'playing' || state.flipped === null) return idle(state);
-  return next(state, [], state.holder, null, [{ type: 'turnBack', stone: state.flipped }]);
+  return next(state, [], [{ type: 'turnBack', stone: state.flipped }], { flipped: null, previous: null });
 }

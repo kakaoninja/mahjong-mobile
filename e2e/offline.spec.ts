@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import * as rules from '../src/game/rules';
 import type { GameState } from '../src/game/types';
-import { readGame, snapshot, stone, tap } from './helpers';
+import { readGame, recordPointerUp, snapshot, stone, tap, waitLanded } from './helpers';
 
 // These tests run against the production build: `npm run build` first.
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -106,6 +106,7 @@ async function installOnline(page: Page, site: Site) {
 async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extreme') {
   await tap(page.getByRole('button', { name: level, exact: true }));
   await expect(page.locator('.table-host')).toBeVisible();
+  await waitLanded(page);
 }
 
 /** Every stone has its face image. Each one must have really loaded and have an intrinsic size. */
@@ -144,6 +145,7 @@ test.describe('installed app', () => {
   test.setTimeout(180_000);
 
   test('plays offline after the network is gone', async ({ context, page }) => {
+    await context.addInitScript(recordPointerUp);
     const errors: string[] = [];
     watchErrors(context, page, errors);
     const site = await serveDist();
@@ -205,6 +207,7 @@ test.describe('installed app', () => {
   });
 
   test('a changed service worker waits and does not reload a running game', async ({ context, page }) => {
+    await context.addInitScript(recordPointerUp);
     const errors: string[] = [];
     watchErrors(context, page, errors);
     const site = await serveDist();

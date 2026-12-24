@@ -227,8 +227,9 @@ function winCount(all: readonly Neighbours[], faces: readonly number[], games: n
   return wins;
 }
 
-function buildDeal(level: Level, spec: Spec, positions: readonly Position[], dealt: Dealt): Deal {
-  const chosen = new Set(shuffleArray([...positions.keys()]).slice(0, spec.upsideDown));
+function buildDeal(level: Level, spec: Spec, positions: readonly Position[], dealt: Dealt, upsideDown: boolean): Deal {
+  const count = upsideDown ? spec.upsideDown : 0;
+  const chosen = new Set(shuffleArray([...positions.keys()]).slice(0, count));
   return {
     level,
     positions,
@@ -238,8 +239,11 @@ function buildDeal(level: Level, spec: Spec, positions: readonly Position[], dea
   };
 }
 
-/** Generates deals until one has a bot win rate in range; after MAX_CANDIDATES the closest one is used. */
-export function generateDeal(level: Level): Deal {
+/**
+ * Generates deals until one has a bot win rate in range; after MAX_CANDIDATES the closest one is used.
+ * Without upside-down stones the layout, faces and win rate are the same kind as with them.
+ */
+export function generateDeal(level: Level, upsideDown = true): Deal {
   const spec = SPECS[level];
   let closest: { deal: Deal; miss: number } | undefined;
   let candidates = 0;
@@ -257,10 +261,10 @@ export function generateDeal(level: Level): Deal {
     const wins = winCount(all, dealt.faces, spec.games);
     const miss = Math.max(0, spec.minWins - wins, wins - spec.maxWins);
     if (miss === 0) {
-      return buildDeal(level, spec, positions, dealt);
+      return buildDeal(level, spec, positions, dealt, upsideDown);
     }
     if (!closest || miss < closest.miss) {
-      closest = { deal: buildDeal(level, spec, positions, dealt), miss };
+      closest = { deal: buildDeal(level, spec, positions, dealt, upsideDown), miss };
     }
   }
   if (!closest) {

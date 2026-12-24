@@ -31,6 +31,10 @@ export interface GameState {
   readonly holder: readonly number[];
   /** The one flipped stone, or null. */
   readonly flipped: number | null;
+  /** Per stone: true once an upside-down stone has been flipped face up. */
+  readonly seen: readonly boolean[];
+  /** The upside-down stone that turned back when the flipped stone was flipped. Null whenever there is no flipped stone. */
+  readonly previous: number | null;
   readonly status: 'playing' | 'won' | 'lost';
 }
 

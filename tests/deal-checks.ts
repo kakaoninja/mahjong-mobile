@@ -15,7 +15,7 @@ export const LEVEL_CHECKS: Record<Level, { stones: number; layers: [number, numb
 };
 
 /** Asserts every rule a generated deal must meet, and replays its solution. */
-export function checkDeal(deal: Deal, level: Level): void {
+export function checkDeal(deal: Deal, level: Level, withUpsideDown = true): void {
   const expected = LEVEL_CHECKS[level];
   const n = expected.stones;
   const { positions, faces, upsideDown, solution } = deal;
@@ -45,7 +45,7 @@ export function checkDeal(deal: Deal, level: Level): void {
     }
   }
 
-  expect(upsideDown.filter(Boolean)).toHaveLength(expected.upsideDown);
+  expect(upsideDown.filter(Boolean)).toHaveLength(withUpsideDown ? expected.upsideDown : 0);
 
   const counts = new Map<number, number>();
   for (const face of faces) {

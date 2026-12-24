@@ -2,6 +2,7 @@ import type { Deal, GameState, Level } from '../game/types';
 
 export const GAME_KEY = 'mahjong.game';
 export const STATS_KEY = 'mahjong.stats';
+export const UPSIDE_DOWN_KEY = 'mahjong.upsideDown';
 
 export interface KeyValue {
   getItem(key: string): string | null;
@@ -72,13 +73,23 @@ function isGameState(v: unknown): v is GameState {
     Array.isArray(s.gone) &&
     s.gone.length === s.deal.positions.length &&
     Array.isArray(s.holder) &&
+    Array.isArray(s.seen) &&
+    s.seen.length === s.deal.positions.length &&
+    (s.previous === null || Number.isInteger(s.previous)) &&
     (s.status === 'playing' || s.status === 'won' || s.status === 'lost')
   );
 }
 
+/** Games saved before `seen` and `previous` existed: only the flipped stone counts as seen. */
+function withSeen(v: unknown): unknown {
+  const s = v as Partial<GameState> | null;
+  if (typeof s !== 'object' || s === null || s.seen !== undefined || !isDeal(s.deal)) return v;
+  return { ...s, seen: s.deal.positions.map((_, i) => i === s.flipped), previous: null };
+}
+
 /** The running game, or null when none is saved or the saved data is unreadable. */
 export function loadGame(kv: KeyValue): GameState | null {
-  const game = readJson(kv, GAME_KEY);
+  const game = withSeen(readJson(kv, GAME_KEY));
   return isGameState(game) ? game : null;
 }
 
@@ -109,4 +120,14 @@ export function finishGame(kv: KeyValue, level: Level, won: boolean): void {
   } catch {
     // Blocked: the finished game is shown again after a reload, and it is not counted again.
   }
+}
+
+/** Whether new games have upside-down stones. On unless saved off. */
+export function loadUpsideDown(kv: KeyValue): boolean {
+  const on = readJson(kv, UPSIDE_DOWN_KEY);
+  return typeof on === 'boolean' ? on : true;
+}
+
+export function saveUpsideDown(kv: KeyValue, on: boolean): void {
+  writeJson(kv, UPSIDE_DOWN_KEY, on);
 }

@@ -13,6 +13,9 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   background: radial-gradient(ellipse at 50% 35%, #2e5842 0%, #1f4031 55%, #16301f 100%);
+  /* One circular corner for every stone, in stone widths; --stone is set from the measured width. */
+  --radius: calc(var(--stone) * 0.09);
+  --side: #b7a77f;
 }
 
 .slot {
@@ -21,8 +24,18 @@
   top: 0;
   box-sizing: border-box;
   border: 1px dashed rgba(246, 240, 222, 0.22);
-  border-radius: 9%;
+  border-radius: var(--radius);
   pointer-events: none;
+}
+
+/* Stones and shadows always have a layer of their own. If they only got it with an animation, they would shift by a part of a pixel when it starts or ends. */
+.stone,
+.shadow {
+  will-change: transform, translate;
+}
+
+.tight {
+  will-change: opacity;
 }
 
 .stone {
@@ -31,23 +44,46 @@
   top: 0;
 }
 
+/* Lies under its stone, in the layer below: a shadow never darkens stones of its own layer. */
+.shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.cast,
+.tight {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+/* The wide soft shadow. It stays the same while a stone flies or falls. */
+.cast {
+  box-shadow: calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* The outline of the stone's bottom edge and the tight shadow: an own element, so that they can fade without a repaint. */
+.tight {
+  box-shadow:
+    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #6b5d3c,
+    0 0 5px 1px rgba(0, 0, 0, 0.4),
+    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
+}
+
 .body {
   position: absolute;
   inset: 0;
-  border-radius: 9%;
+  border-radius: var(--radius);
   background: #f6f0de;
-  /* Rim of the face, side of the stone (in steps, so its corners stay closed), outline of its bottom edge, then a soft shadow to all sides:
-     around the top, around the bottom, and a wide one around both. */
+  /* Rim of the face, side of the stone (in steps, so its corners stay closed). */
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.06),
-    calc(var(--edge, 3px) * 0.25) calc(var(--edge, 3px) * 0.25) 0 #b7a77f,
-    calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 #b7a77f,
-    calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 #b7a77f,
-    var(--edge, 3px) var(--edge, 3px) 0 #b7a77f,
-    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #6b5d3c,
-    0 0 5px 1px rgba(0, 0, 0, 0.4),
-    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4),
-    calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.35);
+    calc(var(--edge, 3px) * 0.25) calc(var(--edge, 3px) * 0.25) 0 var(--side),
+    calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 var(--side),
+    calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 var(--side),
+    var(--edge, 3px) var(--edge, 3px) 0 var(--side);
 }
 
 .face {
@@ -62,8 +98,8 @@
 
 .back {
   position: absolute;
-  inset: 7%;
-  border-radius: 12%;
+  inset: calc(var(--stone) * 0.07);
+  border-radius: var(--radius);
   background-color: #9ab4c6;
   background-image:
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 7px),
@@ -71,12 +107,43 @@
   box-shadow: inset 0 0 0 2px #7894a8;
 }
 
-[data-side='back'] .face {
+[data-side='back'] .body .face {
   display: none;
 }
 
-[data-side='face'] .back {
+[data-side='face'] .body .back {
   display: none;
+}
+
+.solid,
+.turn {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* The 3D stone of a flip. It is convex, so it is enough to hide the planes that face away. */
+.lid,
+.wall {
+  position: absolute;
+  backface-visibility: hidden;
+}
+
+.lid {
+  inset: 0;
+  border-radius: var(--radius);
+  background: #f6f0de;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.wall {
+  left: 50%;
+  top: 50%;
+  background: var(--side);
+}
+
+.body:has(+ .solid) {
+  visibility: hidden;
 }
 
 .fading {

@@ -2,12 +2,12 @@ import './app.css';
 import { generateDeal } from '../game/deal';
 import * as rules from '../game/rules';
 import type { GameState, Level, MoveResult } from '../game/types';
-import { createTable, MS } from '../view/table';
+import { createTable } from '../view/table';
 import { createMenu } from './menu';
-import { deviceStore, finishGame, loadGame, saveGame } from './storage';
+import { deviceStore, finishGame, loadGame, loadUpsideDown, saveGame, saveUpsideDown } from './storage';
 
-/** The panel of a won game waits for the last pair: its glide and its fade. */
-const WON_MS = 2 * MS;
+/** A tap that moves stones to the holder is ignored this soon after the last one that did. */
+const HOLDER_GAP_MS = 150;
 
 export function startApp(app: HTMLElement): void {
   const find = <T extends Element>(selector: string) => app.querySelector<T>(selector)!;
@@ -21,10 +21,24 @@ export function startApp(app: HTMLElement): void {
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();
 
   let game: GameState | null = loadGame(store);
+  let upsideDown = loadUpsideDown(store);
+  const toggle = find<HTMLInputElement>('.switch input');
+  toggle.checked = upsideDown;
+  toggle.addEventListener('change', () => {
+    upsideDown = toggle.checked;
+    saveUpsideDown(store, upsideDown);
+  });
 
+  let lastToHolder = -Infinity;
   const table = createTable(tableHost, {
-    tapStone: (stone) => {
-      if (game) move(rules.tapStone(game, stone));
+    tapStone: (stone, time) => {
+      if (!game) return;
+      const next = rules.tapStone(game, stone);
+      if (next.events.some((e) => e.type === 'toHolder' || e.type === 'pair')) {
+        if (time - lastToHolder < HOLDER_GAP_MS) return;
+        lastToHolder = time;
+      }
+      move(next);
     },
     tapOutside: () => {
       if (game) move(rules.tapOutside(game));
@@ -36,14 +50,15 @@ export function startApp(app: HTMLElement): void {
   function move(next: MoveResult) {
     if (!game || next.events.length === 0) return;
     game = next.state;
-    table.play(next);
+    // A won panel waits for the last pair: its glide and its fade.
+    const played = table.play(next);
     if (game.status === 'playing') {
       saveGame(store, game);
       return;
     }
     // Counting and removing the running game happen in one step, so a reload never counts it twice.
     finishGame(store, game.deal.level, game.status === 'won');
-    setTimeout(showResult, game.status === 'won' ? WON_MS : table.fall());
+    setTimeout(showResult, game.status === 'won' ? played : table.fall());
   }
 
   function showResult() {
@@ -69,10 +84,11 @@ export function startApp(app: HTMLElement): void {
     game = next;
     saveGame(store, game);
     render();
+    table.flyIn();
   }
 
   choice.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((button) => {
-    button.addEventListener('click', () => startGame(rules.newGame(generateDeal(button.dataset.level as Level))));
+    button.addEventListener('click', () => startGame(rules.newGame(generateDeal(button.dataset.level as Level, upsideDown))));
   });
   find<HTMLButtonElement>('[data-action="new"]').addEventListener('click', () => {
     game = null;

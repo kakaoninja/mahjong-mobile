@@ -264,3 +264,131 @@ describe('win, loss and immutability', () => {
     expect(JSON.stringify(flipped)).toBe(flippedBefore);
   });
 });
+
+describe('seen upside-down stones and the room in the holder', () => {
+  test('flipping an upside-down stone marks it seen', () => {
+    const s = taps(start(makeDeal([0, 1], [0])), 0);
+    expect(s.state.seen).toEqual([true, false]);
+    expect(s.state.previous).toBeNull();
+  });
+
+  test('two unseen partners: A, B, B pairs in 3 taps, and the previous stone is remembered', () => {
+    const s = taps(start(makeDeal([0, 0], [0, 1])), 0, 1);
+    expect(s.state.flipped).toBe(1);
+    expect(s.state.previous).toBe(0);
+    const r = tapStone(s.state, 1);
+    expect(r.events).toEqual([
+      { type: 'flip', stone: 0 },
+      { type: 'pair', stones: [1, 0] },
+    ]);
+    expect(r.state.flipped).toBeNull();
+    expect(r.state.previous).toBeNull();
+    expect(r.state.status).toBe('won');
+  });
+
+  test('two unseen partners: A, B, A pairs in 3 taps', () => {
+    const s = taps(start(makeDeal([0, 0], [0, 1])), 0, 1);
+    const r = tapStone(s.state, 0);
+    expect(r.events).toEqual([
+      { type: 'flip', stone: 0 },
+      { type: 'pair', stones: [0, 1] },
+    ]);
+    expect(r.state.status).toBe('won');
+  });
+
+  test('a seen partner pairs with the flipped stone in 2 taps', () => {
+    const seenB = tapOutside(taps(start(makeDeal([0, 0], [0, 1])), 1).state);
+    expect(seenB.state.seen).toEqual([false, true]);
+    const a = tapStone(seenB.state, 0);
+    expect(a.events).toEqual([{ type: 'flip', stone: 0 }]);
+    const r = tapStone(a.state, 1);
+    expect(r.events).toEqual([
+      { type: 'flip', stone: 1 },
+      { type: 'pair', stones: [1, 0] },
+    ]);
+    expect(r.state.status).toBe('won');
+  });
+
+  test('two unseen partners with 3 in the holder do not pair: the flipped stone goes to the holder and loses', () => {
+    const s = taps(start(makeDeal([0, 0, 1, 2, 3], [0, 1])), 2, 3, 4, 0, 1);
+    expect(s.state.holder).toEqual([2, 3, 4]);
+    const r = tapStone(s.state, 1);
+    expect(r.events).toEqual([{ type: 'toHolder', stone: 1 }]);
+    expect(r.state.status).toBe('lost');
+  });
+
+  test('two unseen partners with 3 in the holder: A, B, A flips A again instead of pairing', () => {
+    const s = taps(start(makeDeal([0, 0, 1, 2, 3], [0, 1])), 2, 3, 4, 0, 1);
+    const r = tapStone(s.state, 0);
+    expect(r.events).toEqual([
+      { type: 'turnBack', stone: 1 },
+      { type: 'flip', stone: 0 },
+    ]);
+    expect(r.state.holder).toEqual([2, 3, 4]);
+    expect(r.state.status).toBe('playing');
+  });
+
+  test('a seen partner with 3 in the holder does not pair: the flipped stone goes to the holder and loses', () => {
+    const s = tapOutside(taps(start(makeDeal([0, 0, 1, 2, 3], [0, 1])), 2, 3, 4, 1).state);
+    const a = taps(s.state, 0);
+    const r = tapStone(a.state, 1);
+    expect(r.events).toEqual([
+      { type: 'turnBack', stone: 0 },
+      { type: 'flip', stone: 1 },
+    ]);
+    expect(r.state.holder).toEqual([2, 3, 4]);
+    const lost = tapStone(r.state, 1);
+    expect(lost.events).toEqual([{ type: 'toHolder', stone: 1 }]);
+    expect(lost.state.status).toBe('lost');
+  });
+
+  test('a face-up stone whose partner is flipped loses with 3 in the holder', () => {
+    const s = taps(start(makeDeal([0, 1, 2, 5, 5], [3])), 0, 1, 2, 3);
+    const r = tapStone(s.state, 4);
+    expect(r.events).toEqual([
+      { type: 'turnBack', stone: 3 },
+      { type: 'toHolder', stone: 4 },
+    ]);
+    expect(r.state.holder).toEqual([0, 1, 2, 4]);
+    expect(r.state.status).toBe('lost');
+  });
+
+  test('a face-up stone whose partner is flipped pairs safely with 2 in the holder', () => {
+    const s = taps(start(makeDeal([0, 1, 5, 5], [2])), 0, 1, 2);
+    const r = tapStone(s.state, 3);
+    expect(r.events).toEqual([{ type: 'pair', stones: [3, 2] }]);
+    expect(r.state.holder).toEqual([0, 1]);
+    expect(r.state.flipped).toBeNull();
+    expect(r.state.status).toBe('playing');
+  });
+
+  test('an upside-down stone with its partner in the holder turns back the flipped stone first', () => {
+    const s = taps(start(makeDeal([0, 1, 0], [1, 2])), 0, 1);
+    expect(s.state.flipped).toBe(1);
+    const r = tapStone(s.state, 2);
+    expect(r.events).toEqual([
+      { type: 'turnBack', stone: 1 },
+      { type: 'flip', stone: 2 },
+      { type: 'pair', stones: [2, 0] },
+    ]);
+    expect(r.state.flipped).toBeNull();
+    expect(r.state.previous).toBeNull();
+  });
+
+  test('a face-up stone with its partner in the holder leaves the flipped stone and its previous one open', () => {
+    const s = taps(start(makeDeal([5, 6, 6, 5], [1, 2])), 0, 1, 2);
+    expect(s.state.flipped).toBe(2);
+    expect(s.state.previous).toBe(1);
+    const r = tapStone(s.state, 3);
+    expect(r.events).toEqual([{ type: 'pair', stones: [3, 0] }]);
+    expect(r.state.flipped).toBe(2);
+    expect(r.state.previous).toBe(1);
+  });
+
+  test('tapping outside forgets the previous stone', () => {
+    const s = taps(start(makeDeal([0, 0], [0, 1])), 0, 1);
+    const out = tapOutside(s.state);
+    expect(out.state.previous).toBeNull();
+    expect(tapStone(out.state, 0).events).toEqual([{ type: 'flip', stone: 0 }]);
+  });
+});

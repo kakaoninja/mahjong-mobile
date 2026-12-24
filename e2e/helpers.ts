@@ -3,11 +3,22 @@ import type { GameState, Level } from '../src/game/types';
 
 export const GAME_KEY = 'mahjong.game';
 export const STATS_KEY = 'mahjong.stats';
+/** A tap this soon after the last one that was passed on is ignored by the table. */
+export const TAP_GAP_MS = 150;
+
+/** Init script: remembers the timeStamp of the last pointer release. Add it to a context or a page. */
+export function recordPointerUp() {
+  const w = window as unknown as { lastPointerUp: number };
+  w.lastPointerUp = -Infinity;
+  addEventListener('pointerup', (e) => (w.lastPointerUp = e.timeStamp), true);
+}
 
 /** Every test fails on a console error or an uncaught page error. */
 export const test = base.extend({
   page: async ({ page }, use) => {
     const errors: string[] = [];
+    // Remembers when the last pointer release happened, so that taps can wait out the tap gap.
+    await page.addInitScript(recordPointerUp);
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
     });
@@ -31,6 +42,8 @@ export interface Seed {
   level?: Level;
   /** Stones far apart (all free) instead of a touching row. */
   spread?: boolean;
+  /** Indices of upside-down stones that were flipped before (seen). The flipped stone always counts as seen. */
+  seen?: number[];
 }
 
 /** A hand-made running game: board stones in one row, holder stones parked out of the way. */
@@ -40,11 +53,14 @@ export function seedGame(seed: Seed): GameState {
   const step = seed.spread ? 4 : 2;
   const positions = seed.faces.map((_, i) => (holder.includes(i) ? [0, 0, 2] : [0, step * k++, 0])) as [number, number, number][];
   const upsideDown = seed.faces.map((_, i) => (seed.upsideDown ?? []).includes(i));
+  const flipped = seed.flipped ?? null;
   return {
     deal: { level: seed.level ?? 'easy', positions, faces: seed.faces, upsideDown, solution: [] },
     gone: seed.faces.map((_, i) => holder.includes(i)),
     holder,
-    flipped: seed.flipped ?? null,
+    flipped,
+    seen: seed.faces.map((_, i) => (seed.seen ?? []).includes(i) || i === flipped),
+    previous: null,
     status: 'playing',
   };
 }
@@ -75,14 +91,44 @@ export const stone = (page: Page, s: number) => page.locator(`.stone[data-stone=
 export const liveStones = (page: Page) => page.locator('.stone[data-place]');
 export const holderStones = (page: Page) => page.locator('.stone[data-place="holder"]');
 
+/** Waits until the last tap is more than TAP_GAP_MS old, so that the next tap may move a stone to the holder. */
+export async function waitTapGap(page: Page) {
+  await page.waitForFunction(
+    (gap) => performance.now() - ((window as unknown as { lastPointerUp?: number }).lastPointerUp ?? -Infinity) > gap,
+    TAP_GAP_MS + 10,
+  );
+}
+
+/** How long a stone glides from where it is to a holder slot: 120 ms times the square root of the way in stone widths. The slot marks the stone's base, 0.09 widths right of and below its face. */
+export const glideMs = (page: Page, s: number, slot: number) =>
+  page.evaluate(
+    ([s, slot]) => {
+      const from = document.querySelector(`.stone[data-stone="${s}"][data-place]`)!.getBoundingClientRect();
+      const to = document.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
+      const edge = 0.09 * from.width;
+      return 120 * Math.sqrt(Math.hypot(to.x - edge - from.x, to.y - edge - from.y) / from.width);
+    },
+    [s, slot] as const,
+  );
+
+/** Waits until every stone of a new game has landed. The table ignores input until then. */
+export async function waitLanded(page: Page) {
+  await page.waitForFunction(() => {
+    const stones = [...document.querySelectorAll('.stone')];
+    return stones.length > 0 && stones.every((el) => el.getAnimations().length === 0);
+  });
+}
+
 /** Taps an element the way the project's input works: touch on phone, mouse on desktop. */
 export async function tap(locator: Locator) {
+  await waitTapGap(locator.page());
   if (isPhone()) await locator.tap();
   else await locator.click();
 }
 
 /** Taps a point on the screen, with the input the project uses. */
 export async function tapAt(page: Page, x: number, y: number) {
+  await waitTapGap(page);
   if (isPhone()) await page.touchscreen.tap(x, y);
   else await page.mouse.click(x, y);
 }

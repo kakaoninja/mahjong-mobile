@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { finishGame, GAME_KEY, loadGame, loadStats, saveGame, STATS_KEY, type KeyValue } from '../src/app/storage';
+import {
+  finishGame,
+  GAME_KEY,
+  loadGame,
+  loadStats,
+  loadUpsideDown,
+  saveGame,
+  saveUpsideDown,
+  STATS_KEY,
+  UPSIDE_DOWN_KEY,
+  type KeyValue,
+} from '../src/app/storage';
 import type { GameState } from '../src/game/types';
 
 /** A Map-backed stand-in for localStorage. */
@@ -30,6 +41,8 @@ const game: GameState = {
   gone: [false, false],
   holder: [0],
   flipped: 1,
+  seen: [false, true],
+  previous: null,
   status: 'playing',
 };
 
@@ -38,6 +51,15 @@ describe('running game', () => {
     const store = new MemoryStore();
     saveGame(store, game);
     expect(loadGame(store)).toEqual(game);
+  });
+
+  test('a game saved before seen and previous existed loads as it was left', () => {
+    const store = new MemoryStore();
+    const old = { deal: game.deal, gone: game.gone, holder: game.holder, flipped: game.flipped, status: game.status };
+    store.setItem(GAME_KEY, JSON.stringify(old));
+    expect(loadGame(store)).toEqual(game);
+    store.setItem(GAME_KEY, JSON.stringify({ ...old, flipped: null }));
+    expect(loadGame(store)).toEqual({ ...game, flipped: null, seen: [false, false], previous: null });
   });
 
   test('nothing saved means no game', () => {
@@ -120,5 +142,40 @@ describe('statistics', () => {
     });
     store.setItem(STATS_KEY, '{nope');
     expect(loadStats(store).medium).toEqual({ played: 0, won: 0 });
+  });
+});
+
+describe('upside-down preference', () => {
+  test('on when nothing is saved', () => {
+    expect(loadUpsideDown(new MemoryStore())).toBe(true);
+  });
+
+  test('a saved choice is remembered', () => {
+    const store = new MemoryStore();
+    saveUpsideDown(store, false);
+    expect(loadUpsideDown(store)).toBe(false);
+    saveUpsideDown(store, true);
+    expect(loadUpsideDown(store)).toBe(true);
+  });
+
+  test('invalid data counts as on, and storage that throws does too', () => {
+    const store = new MemoryStore();
+    store.setItem(UPSIDE_DOWN_KEY, '"no"');
+    expect(loadUpsideDown(store)).toBe(true);
+    store.setItem(UPSIDE_DOWN_KEY, '{nope');
+    expect(loadUpsideDown(store)).toBe(true);
+    const broken: KeyValue = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('full');
+      },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(loadUpsideDown(broken)).toBe(true);
+    expect(() => saveUpsideDown(broken, false)).not.toThrow();
   });
 });
