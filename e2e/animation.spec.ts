@@ -3,8 +3,9 @@ import type { GameState } from '../src/game/types';
 import { centre, emptyPoint, expect, glideMs, open, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
 import type { Page } from '@playwright/test';
 
-/** Flips and the way back from a peek last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
+/** The way back from a peek and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
 const MS = 300;
+const FLIP_MS = 200;
 const EASE = [0.22, 1, 0.36, 1] as const;
 const IN_OUT_EASE = [0.45, 0, 0.55, 1] as const;
 /** CSS ease-out. */
@@ -174,9 +175,9 @@ for (const [name, stones] of [
 
     const back = free.find((s) => upsideDown[s]);
     if (back !== undefined) {
-      await run('flip', back, 'turn', MS, () => tap(stone(page, back)), FLIP_EASE);
+      await run('flip', back, 'turn', FLIP_MS, () => tap(stone(page, back)), FLIP_EASE);
       const outside = await emptyPoint(page);
-      await run('turn back', back, 'turn', MS, () => tapAt(page, outside.x, outside.y), FLIP_EASE);
+      await run('turn back', back, 'turn', FLIP_MS, () => tapAt(page, outside.x, outside.y), FLIP_EASE);
     }
 
     // Follow the winning path up to its first pair. In Extreme the partner of the first stone comes much later.
@@ -186,10 +187,10 @@ for (const [name, stones] of [
       if (holder.some((h) => faces[h] === faces[s])) {
         // Flip if needed, then glide, rest for 50 ms, meet and fade. The stones meet at one speed: 300 ms for the 2.3 stone widths between the outer slots.
         const apart = holder.length - holder.findIndex((h) => faces[h] === faces[s]);
-        await run('pair', s, 'pair', (upsideDown[s] ? 2 : 1) * MS + 50 + (await glideMs(page, s, holder.length, true)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
+        await run('pair', s, 'pair', (upsideDown[s] ? FLIP_MS : 0) + MS + 50 + (await glideMs(page, s, holder.length, true)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
         break;
       }
-      if (upsideDown[s]) await run(`${step} flip`, s, 'turn', MS, () => tap(stone(page, s)), FLIP_EASE);
+      if (upsideDown[s]) await run(`${step} flip`, s, 'turn', FLIP_MS, () => tap(stone(page, s)), FLIP_EASE);
       await run(`${step} glide`, s, 'place', await glideMs(page, s, holder.length), () => tap(stone(page, s)), IN_OUT_EASE);
       holder.push(s);
     }

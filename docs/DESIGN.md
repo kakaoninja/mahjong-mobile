@@ -117,7 +117,7 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
   A glide to the holder eases in and out. A longer way takes longer, but less than in proportion:
   0.12 s times the square root of the way in stone widths.
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
-  Its side shows while it turns (0.2 stone widths). It settles with a gentle ease-out.
+  Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce and the fade share the same, gentler ease-out.
   A released stone glides back in its own layer. These five never block the next tap.
 - A tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
