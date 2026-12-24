@@ -45,10 +45,8 @@ const FLIP_EASE = 'ease-out';
 /** A glide takes longer for a longer way, but less than in proportion: ms for one stone width, times the square root of the widths. */
 const GLIDE_MS = 120;
 const glideTime = (from: Pixel, to: Pixel, g: Geo) => GLIDE_MS * Math.sqrt(Math.hypot(to.left - from.left, to.top - from.top) / g.w);
-/** Both stones of a pair rest this long in their slots before they rise. */
+/** Both stones of a pair rest this long in their slots before they clank. */
 const HOLD_MS = 50;
-/** Then both rise by one layer, up and left as on the board, before they clank. */
-const LIFT_MS = 100;
 /** A pair speeds up until it touches, so that it clanks. */
 const CLANK_EASE = 'cubic-bezier(0.55, 0, 1, 0.45)';
 /** After the clank, the way apart and the fade share one gentle ease-out. With EASE the stones would jump apart and be gone at once. */
@@ -363,18 +361,17 @@ export function createTable(
   }
 
   /**
-   * A paired stone plays, in order: flip (only when flipMs > 0, in place on the board), glide to its own open slot,
-   * wait there for its partner and a short hold, rise by one layer (until `meetFrom`), touch it side by side (at `contact`),
-   * bounce off while fading out. Until it rises it lies in the holder's layer. `touch` and `apart` are places in the raised layer.
+   * A paired stone plays, in order: flip (only when flipMs > 0, in place on the board), glide to `raised`, one layer above its own holder slot,
+   * wait there for its partner and a short hold (until `meetFrom`), touch it side by side (at `contact`), bounce off while fading out.
+   * A stone that already lies in the holder just rises during the glide of its partner.
    * Starts from the stone's current position, so a mid-glide stone does not jump.
    */
-  function leave(p: Piece, slot: number, glide: Pixel, raised: Pixel, touch: Pixel, apart: Pixel, z: number, flipMs: number, ownMs: number, meetFrom: number, contact: number, board: Spot) {
+  function leave(p: Piece, before: Spot, raised: Pixel, touch: Pixel, apart: Pixel, z: number, flipMs: number, ownMs: number, meetFrom: number, contact: number) {
     delete p.el.dataset.place;
     p.el.classList.add('fading');
     fading.add(p);
-    const holder: Spot = { place: 'holder', side: 'face', x: 0, y: 0, z: 0, slot };
-    layer(p, z, shadowOf(holder));
-    // In the raised layer the shadow falls on the other holder stones. A second shadow there takes over while the stone rises, so that nothing jumps.
+    layer(p, z, shadowOf(before));
+    // Higher up, the shadow falls on more stones. A second shadow there takes over during the glide, so that nothing jumps.
     const high = p.shadow.cloneNode(true) as HTMLElement;
     high.style.zIndex = String(LEAVING_Z - 2);
     root.append(high);
@@ -383,30 +380,24 @@ export function createTable(
     const from = currentPixel(p.el);
     const total = contact + MS;
     const at = (ms: number) => ms / total;
-    const liftFrom = meetFrom - LIFT_MS;
-    const frames: Keyframe[] = [];
-    const shadowFrames: Keyframe[] = [];
-    const key = (ms: number, to: Pixel, easing: string, own: number, shadow = shadowOf(holder)) => {
-      const frame = { offset: at(ms), transform: translate(to.left, to.top), easing };
-      frames.push({ ...frame, zIndex: String(own) });
-      shadowFrames.push({ ...frame, zIndex: String(shadow) });
-    };
-    if (flipMs > 0) key(0, from, 'step-end', zOf(board), shadowOf(board));
-    key(flipMs, from, IN_OUT_EASE, zOf(holder));
-    key(flipMs + ownMs, glide, EASE, zOf(holder));
-    // Two keys at the same time: the layer changes at once, not step by step.
-    key(liftFrom, glide, EASE, zOf(holder));
-    key(liftFrom, glide, IN_OUT_EASE, z);
-    key(meetFrom, raised, CLANK_EASE, z);
-    key(contact, touch, BOUNCE_EASE, z);
-    key(total, apart, EASE, z);
+    const arrival = flipMs + ownMs;
+    const way: Keyframe[] = [];
+    const key = (ms: number, to: Pixel, easing = EASE) => way.push({ offset: at(ms), transform: translate(to.left, to.top), easing });
+    if (flipMs > 0) key(0, from);
+    key(flipMs, from, IN_OUT_EASE);
+    key(arrival, raised);
+    key(meetFrom, raised, CLANK_EASE);
+    key(contact, touch, BOUNCE_EASE);
+    key(total, apart);
     const options: KeyframeAnimationOptions = { duration: total, fill: 'forwards' };
     const end: Keyframe[] = [{ offset: at(contact), opacity: 1, easing: BOUNCE_EASE }, { opacity: 0 }];
     p.el.animate([{ opacity: 1 }, ...end], options);
-    p.shadow.animate([{ opacity: 1 }, { offset: at(liftFrom), opacity: 1 }, { offset: at(meetFrom), opacity: 0 }, { opacity: 0 }], options);
-    high.animate([{ opacity: 0 }, { offset: at(liftFrom), opacity: 0 }, { offset: at(meetFrom), opacity: 1 }, ...end], options);
-    high.animate(shadowFrames.map(({ zIndex: _, ...frame }) => frame), options);
-    animate(p, frames, shadowFrames, options).onfinish = () => {
+    p.shadow.animate([{ opacity: 1 }, { offset: at(flipMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
+    high.animate([{ opacity: 0 }, { offset: at(flipMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
+    // While it flips, the stone stays in its own layer.
+    if (flipMs > 0) p.el.animate([{ zIndex: String(zOf(before)) }, { zIndex: String(zOf(before)) }], { duration: flipMs });
+    high.animate(way, options);
+    animate(p, way, way, options).onfinish = () => {
       drop(p);
       drop(raisedShadow);
       fading.delete(p);
@@ -468,13 +459,19 @@ export function createTable(
     const mid = pair && prev ? (slotOf.get(pair[0])! + slotOf.get(pair[1])!) / 2 : 0;
     const flipMs = pair && pair.some((s) => els.get(s)?.el.dataset.side === 'back') ? MS : 0;
     const meetMs = pair && prev ? meetTime(Math.abs(slotOf.get(pair[0])! - slotOf.get(pair[1])!)) : 0;
+    // The pair clanks one layer above the holder: up and left, as on the board.
+    const raised = (slot: number) => {
+      const { left, top } = holderPixel(g, slot);
+      return { left: left - K * g.w, top: top - K * g.w };
+    };
     const glideMs = new Map<number, number>();
     for (const [s, slot] of slotOf) {
       const p = els.get(s);
-      glideMs.set(s, p ? glideTime(currentPixel(p.el), holderPixel(g, slot), g) : 0);
+      glideMs.set(s, p ? glideTime(currentPixel(p.el), raised(slot), g) : 0);
     }
-    // They meet once both have arrived, rested a moment and risen. Other holder stones close their gap when the pair fades out.
-    const meetFrom = flipMs + Math.max(0, ...glideMs.values()) + HOLD_MS + LIFT_MS;
+    // They meet once both have arrived and rested a moment. Other holder stones close their gap when the pair fades out.
+    const longest = Math.max(0, ...glideMs.values());
+    const meetFrom = flipMs + longest + HOLD_MS;
     const pairMs = meetFrom + meetMs;
     let moveMs = pair ? pairMs + MS : MS;
 
@@ -495,16 +492,14 @@ export function createTable(
           return;
         }
         const side = slot < mid ? -1 : 1;
-        const raised = (at: number) => {
-          const { left, top } = holderPixel(g, at);
-          return { left: left - K * g.w, top: top - K * g.w };
-        };
         const beside = (gap: number) => {
           const { left, top } = raised(mid);
           return { left: left + ((side * (1 + gap)) / 2) * g.w, top };
         };
         // As on the board, the right stone lies over the side edge of the left one.
-        leave(p, slot, holderPixel(g, slot), raised(slot), beside(0), beside(CLANK_GAP), LEAVING_Z + side, flipMs, glideMs.get(s)!, meetFrom, pairMs, spotOf(prev, s)!);
+        const before = spotOf(prev, s)!;
+        const ownMs = before.place === 'holder' ? longest : glideMs.get(s)!;
+        leave(p, before, raised(slot), beside(0), beside(CLANK_GAP), LEAVING_Z + side, flipMs, ownMs, meetFrom, pairMs);
         return;
       }
       const fresh = !p;

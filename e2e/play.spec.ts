@@ -144,16 +144,16 @@ test.describe('play on a hand-made board', () => {
     test(`a stone ${name} visibly glides up to the holder`, async ({ page }) => {
       await open(page, seedGame({ ...seed, faces: [...seed.faces] } as Seed));
       // Records the stone's place on every frame, from before the tap until well after the animation.
-      // It ends at its own open slot, before it moves on to its partner.
+      // It ends at its own open slot, one layer higher if it makes a pair, before it moves on to its partner.
       const frames = page.evaluate(
-        ([s, slotNumbers]) =>
+        ([s, slotNumbers, off]) =>
           new Promise<{ start: number; end: number; ys: number[] }>((resolve) => {
             const el = document.querySelector(`[data-stone="${s}"]`)!;
             const rects = slotNumbers.map((i) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect());
             const end = {
               // The slot marks the stone's base, one stone edge right of and below its face.
-              x: rects.reduce((sum, r) => sum + r.x - r.width * 0.09, 0) / rects.length,
-              y: rects.reduce((sum, r) => sum + r.y - r.width * 0.09, 0) / rects.length,
+              x: rects.reduce((sum, r) => sum + r.x - r.width * off, 0) / rects.length,
+              y: rects.reduce((sum, r) => sum + r.y - r.width * off, 0) / rects.length,
             };
             const start = el.getBoundingClientRect().y;
             const ys: number[] = [];
@@ -167,7 +167,7 @@ test.describe('play on a hand-made board', () => {
             };
             requestAnimationFrame(step);
           }),
-        [tapped, slots] as const,
+        [tapped, slots, name === 'with no partner' ? 0.09 : 0.18] as const,
       );
       await tap(page.locator(`[data-stone="${tapped}"]`));
       const { start, end, ys } = await frames;
@@ -185,15 +185,15 @@ test.describe('play on a hand-made board', () => {
   ] as const) {
     test(`a pair in ${where} glides to its own slots, clanks together side by side, then bounces off while it fades`, async ({ page }) => {
       await open(page, seedGame({ faces: [5, 5, 6, 7], holder: [...holder] }));
-      const glide = await glideMs(page, 1, holder.length);
+      const glide = await glideMs(page, 1, holder.length, true);
       await tap(page.locator('[data-stone="1"]'));
       // Stops both stones at fixed times, so that the check does not depend on the frame rate.
       const at = (ms: number) =>
         page.evaluate(([ms, tappedSlot]) => {
           const width = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().width;
-          // The slot marks the stone's base, one stone edge right of its face.
-          const slot = (i: number) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect().x - width * 0.09;
-          const slotTop = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().y - width * 0.09;
+          // The slot marks the stone's base, one stone edge right of its face. The pair ends one layer higher, as far to the left again.
+          const slot = (i: number) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect().x - width * 0.18;
+          const slotTop = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().y - width * 0.18;
           const [partner, tapped] = [0, 1].map((s) => {
             const el = document.querySelector(`[data-stone="${s}"]`)!;
             for (const a of el.getAnimations()) {
@@ -201,27 +201,27 @@ test.describe('play on a hand-made board', () => {
               a.currentTime = ms;
             }
             const { x, y } = el.getBoundingClientRect();
-            return { x, y, z: getComputedStyle(el).zIndex, opacity: Number(getComputedStyle(el).opacity) };
+            return { x, y, opacity: Number(getComputedStyle(el).opacity) };
           });
           return {
             partnerOff: Math.abs(partner.x - slot(0)),
             tappedOff: Math.abs(tapped.x - slot(tappedSlot)),
             gap: (tapped.x - partner.x) / width - 1,
-            rise: [slot(0) - partner.x, slot(tappedSlot) - tapped.x, slotTop - partner.y, slotTop - tapped.y].map((px) => px / width),
-            z: [partner.z, tapped.z],
+            // How far the stones are below the raised layer, in stone widths.
+            low: [partner.y, tapped.y].map((y) => (y - slotTop) / width),
             opacity: [partner.opacity, tapped.opacity],
           };
         }, [ms, holder.length] as const);
+      expect((await at(0)).low[0], 'the partner starts in the layer of the holder').toBeCloseTo(0.09, 2);
+      expect((await at(glide / 2)).low[0], 'and rises during the glide').toBeCloseTo(0.045, 2);
       const own = await at(glide);
+      for (const y of own.low) expect(y, 'both are one layer higher').toBeCloseTo(0, 2);
       expect(own.partnerOff).toBeLessThan(1);
       expect(own.tappedOff).toBeLessThan(1);
       const rested = await at(glide + 49);
       expect(Math.max(rested.partnerOff, rested.tappedOff), 'both rest for 50 ms').toBeLessThan(1);
-      expect(rested.z, 'they rest in the layer of the holder').toEqual(['6000', `${6000 + holder.length}`]);
-      const risen = await at(glide + 150);
-      for (const r of risen.rise) expect(r, 'both rise by one layer').toBeCloseTo(0.09, 2);
-      expect((await at(glide + 150 + meetMs / 2)).gap, 'not yet touching').toBeGreaterThan(0.01);
-      const touchMs = glide + 150 + meetMs;
+      expect((await at(glide + 50 + meetMs / 2)).gap, 'not yet touching').toBeGreaterThan(0.01);
+      const touchMs = glide + 50 + meetMs;
       const touch = await at(touchMs);
       expect(touch.gap).toBeCloseTo(0, 2);
       for (const o of touch.opacity) expect(o).toBeCloseTo(1, 2);
@@ -606,7 +606,7 @@ test.describe('start and end animation', () => {
 
   test('two stones from the board glide at the same speed, and the nearer one waits for the other', async ({ page }) => {
     await open(page, seedGame({ faces: [5, 1, 2, 5], upsideDown: [0], flipped: 0, spread: true }));
-    const own = [await glideMs(page, 3, 0), await glideMs(page, 0, 1)];
+    const own = [await glideMs(page, 3, 0, true), await glideMs(page, 0, 1, true)];
     expect(Math.abs(own[0] - own[1])).toBeGreaterThan(10);
     await tap(stone(page, 3));
     const place = (ms: number) =>
@@ -619,7 +619,7 @@ test.describe('start and end animation', () => {
             a.currentTime = ms;
           }
           const box = el.getBoundingClientRect();
-          return Math.hypot(box.x + 0.09 * box.width - slots[i].x, box.y + 0.09 * box.width - slots[i].y);
+          return Math.hypot(box.x + 0.18 * box.width - slots[i].x, box.y + 0.18 * box.width - slots[i].y);
         });
       }, ms);
     const [near, far] = own[0] < own[1] ? [0, 1] : [1, 0];

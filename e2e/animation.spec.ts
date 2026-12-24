@@ -184,9 +184,9 @@ for (const [name, stones] of [
     for (const s of solution) {
       const step = `stone ${s}`;
       if (holder.some((h) => faces[h] === faces[s])) {
-        // Flip if needed, then glide, rest for 50 ms, rise for 100 ms, meet and fade. The stones meet at one speed: 300 ms for the 2.3 stone widths between the outer slots.
+        // Flip if needed, then glide, rest for 50 ms, meet and fade. The stones meet at one speed: 300 ms for the 2.3 stone widths between the outer slots.
         const apart = holder.length - holder.findIndex((h) => faces[h] === faces[s]);
-        await run('pair', s, 'pair', (upsideDown[s] ? 2 : 1) * MS + 50 + 100 + (await glideMs(page, s, holder.length)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
+        await run('pair', s, 'pair', (upsideDown[s] ? 2 : 1) * MS + 50 + (await glideMs(page, s, holder.length, true)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
         break;
       }
       if (upsideDown[s]) await run(`${step} flip`, s, 'turn', MS, () => tap(stone(page, s)), FLIP_EASE);

@@ -108,9 +108,9 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 - Blocked stones are not dimmed.
 - Exactly five animations during play, 0.3 s each unless noted: glide to the holder, two matching stones clank together,
   pair bounces apart and fades out, stone flips, peeked stone glides back. They run at the same speed in every browser.
-  A pair plays them in order: upside-down stones flip where they lie, each stone from the board glides to an open slot
-  and waits there for the other, both rest there for 0.05 s,
-  both rise by one layer (up and left, as on the board) in 0.1 s while their shadows move on to the other holder stones, without a jump,
+  A pair plays them in order: upside-down stones flip where they lie, each stone from the board glides to a place
+  one layer above an open slot (up and left, as on the board) and waits there for the other. A stone already in the holder rises by one layer
+  during that glide. The shadows move on to the stones below without a jump. Both rest there for 0.05 s,
   the two speed up towards each other until they touch side by side, never on top of each other
   (always at the same speed, so the time follows from the distance: 0.3 s from the first to the last slot, less for nearer slots),
   then bounce apart to a small gap while they fade out. Meanwhile the holder closes its gaps.

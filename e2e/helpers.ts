@@ -99,16 +99,16 @@ export async function waitTapGap(page: Page) {
   );
 }
 
-/** How long a stone glides from where it is to a holder slot: 120 ms times the square root of the way in stone widths. The slot marks the stone's base, 0.09 widths right of and below its face. */
-export const glideMs = (page: Page, s: number, slot: number) =>
+/** How long a stone glides from where it is to a holder slot: 120 ms times the square root of the way in stone widths. The slot marks the stone's base, 0.09 widths right of and below its face. A stone that makes a pair ends one layer higher: 0.09 widths further up and left. */
+export const glideMs = (page: Page, s: number, slot: number, paired = false) =>
   page.evaluate(
-    ([s, slot]) => {
+    ([s, slot, paired]) => {
       const from = document.querySelector(`.stone[data-stone="${s}"][data-place]`)!.getBoundingClientRect();
       const to = document.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
-      const edge = 0.09 * from.width;
+      const edge = (paired ? 0.18 : 0.09) * from.width;
       return 120 * Math.sqrt(Math.hypot(to.x - edge - from.x, to.y - edge - from.y) / from.width);
     },
-    [s, slot] as const,
+    [s, slot, paired] as const,
   );
 
 /** Waits until every stone of a new game has landed. The table ignores input until then. */
