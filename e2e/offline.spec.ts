@@ -181,21 +181,22 @@ test.describe('installed app', () => {
     await expect(offline.getByRole('heading', { name: 'Mahjong' })).toBeVisible();
     await page.close();
 
-    // Every game uses the Traditional stones now. Classic is a new player's mode; Shelf is set by hand.
+    // Classic with Traditional stones is what a new player gets; Shelf and Riichi stones are set by hand.
     const games = [
-      { level: 'Easy', mode: 'classic' },
-      { level: 'Extreme', mode: 'shelf' },
-      { level: 'Huge', mode: 'classic' },
+      { level: 'Easy', mode: 'classic', stoneSet: 'traditional' },
+      { level: 'Extreme', mode: 'shelf', stoneSet: 'riichi' },
+      { level: 'Huge', mode: 'classic', stoneSet: 'traditional' },
     ] as const;
-    for (const { level, mode } of games) {
+    for (const { level, mode, stoneSet } of games) {
       await offline.evaluate(() => localStorage.clear());
       if (mode === 'shelf') await offline.evaluate(() => localStorage.setItem('mahjong.mode', '"shelf"'));
+      if (stoneSet === 'riichi') await offline.evaluate(() => localStorage.setItem('mahjong.stones', '"riichi"'));
       await offline.reload();
       await startGame(offline, level);
       const game = (await readGame(offline))!;
       expect(game.deal.level).toBe(level.toLowerCase());
       expect(game.deal.mode).toBe(mode);
-      expect(game.deal.stoneSet).toBe('traditional');
+      expect(game.deal.stoneSet).toBe(stoneSet);
       await expectFacesLoaded(offline, game);
       await makeMoves(offline, 2);
       await expectReloadKeepsGame(offline);
