@@ -148,7 +148,7 @@ a:focus-visible {
 }
 
 /* Short screens: a tighter card, so the holder still fits above it. */
-@media (max-height: 760px) {
+@media (max-height: 820px) {
   .choice-panel {
     gap: 10px;
     padding: 14px 20px;
@@ -171,6 +171,22 @@ a:focus-visible {
   }
 }
 
+@media (max-height: 720px) {
+  .choice-panel {
+    gap: 8px;
+    padding: 10px 20px;
+  }
+
+  .choice h1 {
+    font-size: 1.4rem;
+  }
+
+  .levels button,
+  .choice .switch {
+    min-height: 40px;
+  }
+}
+
 /* The theme controls, on the start screen and in the menu. */
 .theme {
   display: grid;
@@ -179,14 +195,39 @@ a:focus-visible {
   width: 100%;
 }
 
-.backs {
+.backs,
+.sets {
   --stone: 28px;
   --radius: calc(var(--stone) * 0.09);
   --edge: calc(var(--stone) * 0.09);
   --side: #b7a77f;
+}
+
+.backs {
   display: flex;
   justify-content: space-between;
   width: 100%;
+}
+
+/* The stone sets: one row of stones each, which is one button. */
+.sets {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sets button {
+  display: flex;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.swatch {
+  position: relative;
+  width: 38px;
+  height: 44px;
 }
 
 .backs button {
@@ -200,7 +241,8 @@ a:focus-visible {
   background: transparent;
 }
 
-.backs button[aria-checked='true'] {
+.backs button[aria-checked='true'],
+.sets button[aria-checked='true'] {
   outline: 2px solid #f6f0de;
   outline-offset: 2px;
 }
