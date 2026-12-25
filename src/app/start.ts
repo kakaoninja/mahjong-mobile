@@ -1,4 +1,5 @@
 import type { Level } from '../game/types';
+import { createStoneSets } from './stone-sets';
 import type { Settings } from './storage';
 
 /** The level names as the player sees them. */
@@ -19,6 +20,8 @@ export interface StartActions {
 export interface Start {
   /** Shows changed settings on the controls. */
   sync(settings: Settings): void;
+  /** The start screen opens: the rows of the stone sets show new random faces. */
+  open(): void;
 }
 
 /** Wires the start screen in `choice`: the levels, the switches of the rules, and the stone set, which the menu does not have: it belongs to a game. */
@@ -27,10 +30,12 @@ export function createStart(choice: HTMLElement, actions: StartActions): Start {
   const box = (key: string) => find<HTMLInputElement>(`input[data-setting="${key}"]`);
   const textOf = (key: string) => box(key).closest('label')!.querySelector('.text')!;
 
+  const stoneSets = createStoneSets(find('.sets'), (id) => actions.change('stoneSet', id));
+
   function sync(s: Settings) {
     box('mode').checked = s.mode === 'classic';
     box('upsideDown').checked = s.upsideDown;
-    box('stoneSet').checked = s.stoneSet === 'riichi';
+    stoneSets.sync(s.stoneSet);
     textOf('mode').textContent = s.mode === 'classic' ? 'Classic mode' : 'Shelf mode';
   }
 
@@ -39,7 +44,6 @@ export function createStart(choice: HTMLElement, actions: StartActions): Start {
   });
   box('mode').addEventListener('change', () => actions.change('mode', box('mode').checked ? 'classic' : 'shelf'));
   box('upsideDown').addEventListener('change', () => actions.change('upsideDown', box('upsideDown').checked));
-  box('stoneSet').addEventListener('change', () => actions.change('stoneSet', box('stoneSet').checked ? 'riichi' : 'traditional'));
 
-  return { sync };
+  return { sync, open: stoneSets.shuffle };
 }

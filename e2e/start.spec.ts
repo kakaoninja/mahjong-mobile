@@ -6,7 +6,7 @@ const card = (page: Page) => page.locator('.choice');
 const back = (page: Page, name: string) => card(page).getByRole('radio', { name, exact: true });
 const paddingSwitch = (page: Page) => card(page).getByRole('switch', { name: 'Backface padding' });
 const modeSwitch = (page: Page) => page.locator('.switch', { hasText: /Shelf mode|Classic mode/ });
-const riichiSwitch = (page: Page) => page.locator('.switch', { hasText: 'Riichi stones' });
+const setRow = (page: Page, name: 'Traditional' | 'Riichi') => page.getByRole('radio', { name: `${name} stones` });
 const upsideSwitch = (page: Page) => page.locator('.switch', { hasText: 'Upside-down stones' });
 const menu = (page: Page) => page.locator('dialog.menu');
 const menuPage = (page: Page, name: 'main' | 'theme' | 'credits') => menu(page).locator(`[data-page="${name}"]`);
@@ -81,7 +81,7 @@ test.describe('start screen', () => {
   });
 
   test('the holder shows at the top only in Shelf mode, centred, clear of the menu button', async ({ page }) => {
-    for (const height of [640, 700, 760, 761, 844]) {
+    for (const height of [640, 700, 720, 721, 760, 820, 821, 844]) {
       await page.setViewportSize({ width: 360, height });
       await page.goto('./');
       await page.evaluate(() => localStorage.clear());
@@ -150,7 +150,7 @@ test.describe('start screen', () => {
 
   test('the back and padding controls are on the start card', async ({ page }) => {
     await open(page);
-    await expect(card(page).getByRole('radio')).toHaveCount(7);
+    await expect(card(page).getByRole('radio')).toHaveCount(9);
     for (const name of ['Light blue', 'Jade', 'Bamboo', 'Blue', 'Red', 'Ink', 'Riichi']) await expect(back(page, name)).toBeVisible();
     await expect(paddingSwitch(page)).toBeVisible();
   });
@@ -328,18 +328,35 @@ test.describe('stone set', () => {
 
   test('Riichi stones change the background at once, are remembered, and are dealt in the next game', async ({ page }) => {
     await open(page);
-    const input = riichiSwitch(page).getByRole('switch');
-    await expect(input).not.toBeChecked();
+    await expect(setRow(page, 'Traditional')).toBeChecked();
     expect(await riichiFaces(page)).toBe(0);
     const before = await scatterBoxes(page);
-    await riichiSwitch(page).click();
+    await setRow(page, 'Riichi').click();
+    await expect(setRow(page, 'Traditional')).not.toBeChecked();
     expect(await riichiFaces(page)).toBe(before.length);
     expect(await scatterBoxes(page)).toEqual(before);
     await page.reload();
-    await expect(input).toBeChecked();
+    await expect(setRow(page, 'Riichi')).toBeChecked();
     await page.getByRole('button', { name: 'Extreme', exact: true }).click();
     await expect(liveStones(page)).toHaveCount(136);
     expect((await readGame(page))?.deal.stoneSet).toBe('riichi');
+  });
+
+  test('each row shows 5 different faces of its set, new ones on every opening, and Traditional always has a flower or a season', async ({ page }) => {
+    await open(page);
+    const faces = (name: 'Traditional' | 'Riichi') => setRow(page, name).locator('img').evaluateAll((els) => els.map((el) => (el as HTMLImageElement).src.split('/').pop()!));
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      const [traditional, riichi] = [await faces('Traditional'), await faces('Riichi')];
+      expect(new Set(traditional).size).toBe(5);
+      expect(new Set(riichi).size).toBe(5);
+      expect(traditional.some((f) => /^(plum|orchid|chrysanthemum|bamboo|spring|summer|autumn|winter)-/.test(f))).toBe(true);
+      expect(riichi.every((f) => /^[A-Z]/.test(f))).toBe(true);
+      expect([...traditional, ...riichi].some((f) => /^haku/i.test(f))).toBe(false);
+      seen.add([...traditional, ...riichi].join());
+      await page.reload();
+    }
+    expect(seen.size).toBeGreaterThan(1);
   });
 
   test('the menu of a running game does not offer it', async ({ page }) => {
@@ -348,7 +365,7 @@ test.describe('stone set', () => {
     await menuTheme(page).click();
     await expectOnlyPage(page, 'theme');
     await expect(menuPage(page, 'theme').getByRole('switch')).toHaveCount(1);
-    await expect(riichiSwitch(page)).toBeHidden();
+    await expect(menuPage(page, 'theme').getByRole('radio')).toHaveCount(7);
   });
 });
 
