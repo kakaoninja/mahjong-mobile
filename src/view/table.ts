@@ -1,7 +1,9 @@
 import './table.css';
+import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
-import type { Deal, GameEvent, GameState, MoveResult } from '../game/types';
+import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
+import { E, K, RATIO, type Piece, type Side, createPiece, drop, layer, snap, style, translate } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. */
@@ -14,17 +16,11 @@ export interface Table {
   flyIn(): void;
 }
 
-/** Layer offset: higher layers shift up and left, in stone widths. */
-const K = 0.09;
-/** Visible stone edge on the right and bottom, in stone widths. */
-const E = 0.09;
 /** Thickness of a stone, and radius of its corners as in table.css, in stone widths. Seen from almost above, only its edge shows of the thickness. */
 const THICK = 0.2;
 /** How far a turning stone is shifted per depth when it stands on its edge. More would slant it visibly. */
 const TURN_SHIFT = 0.225;
 const RADIUS = 0.09;
-/** Stone height per stone width. */
-const RATIO = 4 / 3;
 /** Holder slot pitch, in stone widths. */
 const PITCH = 1.1;
 const HOLDER_WIDTH = 3 * PITCH + 1;
@@ -55,6 +51,17 @@ const BOUNCE_EASE = 'ease-out';
 const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * PITCH - 1);
 /** Gap between the two stones after the clank, in stone widths. */
 const CLANK_GAP = 0.2;
+/** Classic: a selected stone lifts by half a layer in this time. */
+const LIFT_MS = 100;
+/** Classic: a lifted stone is drawn above the stones of its own layer that it covers. */
+const LIFT_Z = 500;
+/** Classic: a removed pair rises to one layer above the board in this time, and rests HOLD_MS there. */
+const RISE_MS = 200;
+/** Classic: two stones closer than this (edge to edge, in stone widths) move apart first, in APART_MS. */
+const APART_GAP = 0.4;
+const APART_MS = 120;
+/** Classic: the clank takes the time of Shelf for this gap (2.3 widths take MS), and less than in proportion for longer ones. */
+const CLANK_REF_GAP = 2.3;
 /** Every stone falls the same way: a clear ease-in (t cubed), over the same distance and time. */
 const FALL_MS = 800;
 const FALL_EASE = 'cubic-bezier(0.333, 0, 0.667, 0)';
@@ -64,13 +71,12 @@ const FLY_EASE = 'cubic-bezier(0.333, 1, 0.667, 1)';
 const LOOSEN_MS = 150;
 /** The number of fallen stones doubles in this time. */
 const FALL_DOUBLING_MS = 250;
-/** Above the highest board layer: 6 layers of 1000 each. */
-const HOLDER_Z = 6000;
-const LEAVING_Z = 7000;
-const PEEK_Z = 9000;
+/** Z-indexes: a layer is 1000 (x + y within it is at most 28 for a 7x9 board), and the holder, leaving and peeked stones lie above 100 layers. */
+const HOLDER_Z = 100000;
+const LEAVING_Z = 200000;
+const PEEK_Z = 300000;
 
 type Place = 'board' | 'holder';
-type Side = 'face' | 'back';
 
 /** Where a stone is drawn. Board: x, y, z in half stones. Holder: slot. */
 interface Spot {
@@ -98,11 +104,13 @@ interface Pixel {
   top: number;
 }
 
-/** A stone and its shadow, a sibling placed under it. Both always get the same style and animations. */
-interface Piece {
-  el: HTMLElement;
-  shadow: HTMLElement;
+/** One keyframe of a leaving stone: where it is at `ms`, and the easing up to the next keyframe. */
+interface Step extends Pixel {
+  ms: number;
+  easing: string;
 }
+
+const stepAt = (ms: number, px: Pixel, easing = EASE): Step => ({ ms, left: px.left, top: px.top, easing });
 
 interface Peek {
   stone: number;
@@ -130,6 +138,11 @@ function spotOf(state: GameState, s: number): Spot | null {
   return { place: 'board', side: back ? 'back' : 'face', x, y, z, slot: 0 };
 }
 
+/** Classic: the stone that is selected, or null. Shelf has none: its flipped stone looks as it always did. */
+function selectedOf(state: GameState): number | null {
+  return state.deal.mode === 'classic' ? (state.selected ?? state.flipped) : null;
+}
+
 function sameSpot(a: Spot | null, b: Spot | null): boolean {
   if (a === b) return true;
   return !!a && !!b && a.place === b.place && a.side === b.side && a.x === b.x && a.y === b.y && a.z === b.z && a.slot === b.slot;
@@ -145,34 +158,10 @@ function shadowOf(sp: Spot): number {
   return sp.place === 'holder' ? HOLDER_Z - 1 : sp.z * 1000 - 1;
 }
 
-/**
- * The nearest whole device pixel. Browsers may draw a resting stone on whole pixels but a moving one in between,
- * so a stone that rests on a whole pixel is in the same place when an animation starts.
- */
-function snap(px: number): number {
-  return Math.round(px * devicePixelRatio) / devicePixelRatio;
-}
-
-function translate(left: number, top: number): string {
-  return `translate(${left}px, ${top}px)`;
-}
-
 /** Where a stone is drawn right now, including a running transition or animation. Stones sit at left 0, top 0. */
 function currentPixel(el: HTMLElement): Pixel {
   const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
   return { left: m.e, top: m.f };
-}
-
-/** Sets the same style on a stone and its shadow. */
-function style(p: Piece, css: Record<string, string>) {
-  Object.assign(p.el.style, css);
-  Object.assign(p.shadow.style, css);
-}
-
-/** Sets the z-index of a stone and of its shadow. */
-function layer(p: Piece, z: number, shadowZ: number) {
-  p.el.style.zIndex = String(z);
-  p.shadow.style.zIndex = String(shadowZ);
 }
 
 /** Runs the same animation on a stone and its shadow. Returns the stone's animation. */
@@ -184,11 +173,6 @@ function animate(p: Piece, frames: Keyframe[], shadowFrames: Keyframe[], options
 /** Fades the outline and the tight shadow of a stone. The wide soft shadow stays as it is. */
 function fadeTight(p: Piece, from: number, to: number, delay: number, fill: FillMode) {
   p.shadow.querySelector('.tight')!.animate([{ opacity: from }, { opacity: to }], { duration: LOOSEN_MS, delay, fill });
-}
-
-function drop(p: Piece) {
-  p.el.remove();
-  p.shadow.remove();
 }
 
 /** The side walls of the 3D stone: centre, direction they face (degrees) and length, in stone widths. Short slanted walls round the corners. */
@@ -205,8 +189,9 @@ const WALLS = [0, 90, 180, 270].flatMap((angle) => {
 /**
  * Turns a stone over in place, around the upright axis through its centre: the middle of its width and of its thickness.
  * For that time a 3D stone takes the place of the flat one. It is seen as the resting stone is: what lies deeper is shifted right and down.
+ * `delay` holds the turn back, so that a stone can lift first; it shows its starting side meanwhile.
  */
-function flip(p: Piece) {
+function flip(p: Piece, delay = 0) {
   const w = parseFloat(p.el.style.width);
   p.el.querySelector('.solid')?.remove();
   const solid = document.createElement('div');
@@ -217,8 +202,11 @@ function flip(p: Piece) {
   turn.className = 'turn';
   for (const side of ['face', 'back'] as const) {
     const lid = document.createElement('div');
-    lid.className = 'lid';
-    lid.append(p.el.querySelector(`.body .${side}`)!.cloneNode());
+    // Not named after the side alone: the lid must not get the size and look of the .face or .back in it.
+    lid.className = `lid lid-${side}`;
+    // Both sides copy the stone as it is drawn: the back keeps the padding of its look.
+    const drawn = p.el.querySelector(`.body .${side}`);
+    if (drawn) lid.append(drawn.cloneNode());
     lid.style.transform = `rotateY(${side === 'face' ? 0 : 180}deg) translateZ(${(THICK * w) / 2}px)`;
     turn.append(lid);
   }
@@ -234,7 +222,8 @@ function flip(p: Piece) {
   p.el.append(solid);
 
   const end = p.el.dataset.side === 'back' ? 180 : 0;
-  const timing = { duration: MS, easing: FLIP_EASE };
+  // Both ends are held: before a delay the starting side shows, and the final side stays until the solid is removed.
+  const timing: KeyframeAnimationOptions = { duration: MS, easing: FLIP_EASE, delay, fill: 'both' };
   turn.animate([{ transform: `rotateY(${end - 180}deg)` }, { transform: `rotateY(${end}deg)` }], timing).onfinish = () => solid.remove();
   const angles = Array.from({ length: 19 }, (_, i) => (i * Math.PI) / 18);
   // Lying, the stone shows its usual edge.
@@ -244,36 +233,11 @@ function flip(p: Piece) {
   const widths = angles.map((a) => {
     return { transform: `scaleX(${Math.abs(Math.cos(a)) + THICK * Math.sin(a)})` };
   });
-  p.shadow.firstElementChild!.animate(widths, timing);
+  // The shadow stays after the turn: its end values are its usual ones, so it needs no fill.
+  const shadowTiming: KeyframeAnimationOptions = { ...timing, fill: 'backwards' };
+  p.shadow.firstElementChild!.animate(widths, shadowTiming);
   // The outline belongs to a lying stone: beside a turning one it would stick out.
-  p.shadow.querySelector('.tight')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], timing);
-}
-
-function createPiece(s: number, deal: Deal, side: Side): Piece {
-  const shadow = document.createElement('div');
-  shadow.className = 'shadow';
-  const cast = document.createElement('div');
-  cast.className = 'cast';
-  const tight = document.createElement('div');
-  tight.className = 'tight';
-  cast.append(tight);
-  shadow.append(cast);
-  const el = document.createElement('div');
-  el.className = 'stone';
-  el.dataset.stone = String(s);
-  el.dataset.side = side;
-  const body = document.createElement('div');
-  body.className = 'body';
-  const face = document.createElement('img');
-  face.className = 'face';
-  face.src = faceUrls[deal.faces[s]];
-  face.alt = '';
-  face.draggable = false;
-  const back = document.createElement('div');
-  back.className = 'back';
-  body.append(face, back);
-  el.append(body);
-  return { el, shadow };
+  p.shadow.querySelector('.tight')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], shadowTiming);
 }
 
 export function createTable(
@@ -307,6 +271,7 @@ export function createTable(
     const padT = parseFloat(cs.paddingTop);
     const W = root.clientWidth - padL - parseFloat(cs.paddingRight);
     const H = root.clientHeight - padT - parseFloat(cs.paddingBottom);
+    const classic = deal.mode === 'classic';
 
     let minX = Infinity;
     let minY = Infinity;
@@ -323,51 +288,58 @@ export function createTable(
     const bw = maxX - minX;
     const bh = maxY - minY;
 
-    const byWidth = Math.min((W - 2 * MARGIN) / bw, (W - 2 * MARGIN) / HOLDER_WIDTH);
-    const byHeight = (band: number) => (H - band - GAP - MARGIN) / (RATIO + bh);
-    // The holder starts near the top unless it would reach the menu corner.
-    let band = MARGIN;
-    let w = Math.min(byWidth, byHeight(band));
-    if (W / 2 + (HOLDER_WIDTH / 2) * w > W - CORNER) {
-      band = CORNER;
-      w = Math.min(byWidth, byHeight(band));
-    }
-
-    const holderLeft = snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w);
-    const holderTop = snap(padT + band);
-    const areaTop = holderTop + RATIO * w + GAP;
-    const areaH = padT + H - MARGIN - areaTop;
-    return {
-      w,
-      holderLeft,
-      holderTop,
-      pitch: snap(PITCH * w),
-      boardLeft: padL + (W - bw * w) / 2 - minX * w,
-      boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
+    const byWidth = classic ? (W - 2 * MARGIN) / bw : Math.min((W - 2 * MARGIN) / bw, (W - 2 * MARGIN) / HOLDER_WIDTH);
+    // Classic has no holder: the board takes its place, from the top of the free area down.
+    const byHeight = (band: number) => (classic ? (H - band - MARGIN) / bh : (H - band - GAP - MARGIN) / (RATIO + bh));
+    const layout = (band: number): Geo => {
+      const w = Math.min(byWidth, byHeight(band));
+      const holderTop = snap(padT + band);
+      const areaTop = classic ? padT + band : holderTop + RATIO * w + GAP;
+      const areaH = padT + H - MARGIN - areaTop;
+      return {
+        w,
+        holderLeft: snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w),
+        holderTop,
+        pitch: snap(PITCH * w),
+        boardLeft: padL + (W - bw * w) / 2 - minX * w,
+        boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
+      };
     };
+    // The top strip stays free only where a stone would reach the menu button's corner.
+    let g = layout(MARGIN);
+    const reachesCorner = (c: Geo) =>
+      deal.positions.some(([z, x, y]) => {
+        const right = c.boardLeft + (x / 2 - z * K + 1 + E) * c.w;
+        const top = c.boardTop + ((y * RATIO) / 2 - z * K) * c.w;
+        return right > padL + W - CORNER && top < padT + CORNER;
+      });
+    if (classic ? reachesCorner(g) : padL + W / 2 + (HOLDER_WIDTH / 2) * g.w > padL + W - CORNER) g = layout(CORNER);
+    return g;
   }
 
   function holderPixel(g: Geo, slot: number): { left: number; top: number } {
     return { left: g.holderLeft + slot * g.pitch, top: g.holderTop };
   }
 
-  /** Where a stone rests: always on whole device pixels. */
-  function pixel(g: Geo, sp: Spot): { left: number; top: number } {
+  /** Where a stone rests: always on whole device pixels. Lifted, it is half a layer higher, up and left. */
+  function pixel(g: Geo, sp: Spot, lifted = false): { left: number; top: number } {
     if (sp.place === 'holder') return holderPixel(g, sp.slot);
+    const lift = lifted ? K / 2 : 0;
     return {
-      left: snap(g.boardLeft + (sp.x / 2 - sp.z * K) * g.w),
-      top: snap(g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w),
+      left: snap(g.boardLeft + (sp.x / 2 - sp.z * K - lift) * g.w),
+      top: snap(g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K - lift) * g.w),
     };
   }
 
   /**
-   * A paired stone plays, in order: flip (only when flipMs > 0, in place on the board), glide to `raised`, one layer above its own holder slot,
-   * wait there for its partner and a short hold (until `meetFrom`), touch it side by side (at `contact`), bounce off while fading out.
+   * A paired stone plays its steps (see Step). It starts at `startMs`, after any flip, and reaches its raised place at `arrival`,
+   * touches its partner at `contact`, then bounces off while fading out. Its shadow hands over to the raised one between the two.
    * A stone that already lies in the holder just rises during the glide of its partner.
-   * Starts from the stone's current position, so a mid-glide stone does not jump.
+   * The steps start from the stone's current position, so a mid-glide stone does not jump.
    */
-  function leave(p: Piece, before: Spot, raised: Pixel, touch: Pixel, apart: Pixel, z: number, flipMs: number, ownMs: number, meetFrom: number, contact: number) {
+  function leave(p: Piece, before: Spot, z: number, steps: Step[], startMs: number, arrival: number, contact: number) {
     delete p.el.dataset.place;
+    delete p.el.dataset.selected;
     p.el.classList.add('fading');
     fading.add(p);
     layer(p, z, shadowOf(before));
@@ -377,25 +349,16 @@ export function createTable(
     root.append(high);
     const raisedShadow: Piece = { el: high, shadow: high };
     fading.add(raisedShadow);
-    const from = currentPixel(p.el);
-    const total = contact + MS;
+    const total = steps[steps.length - 1].ms;
     const at = (ms: number) => ms / total;
-    const arrival = flipMs + ownMs;
-    const way: Keyframe[] = [];
-    const key = (ms: number, to: Pixel, easing = EASE) => way.push({ offset: at(ms), transform: translate(to.left, to.top), easing });
-    if (flipMs > 0) key(0, from);
-    key(flipMs, from, IN_OUT_EASE);
-    key(arrival, raised);
-    key(meetFrom, raised, CLANK_EASE);
-    key(contact, touch, BOUNCE_EASE);
-    key(total, apart);
+    const way: Keyframe[] = steps.map((s) => ({ offset: at(s.ms), transform: translate(s.left, s.top), easing: s.easing }));
     const options: KeyframeAnimationOptions = { duration: total, fill: 'forwards' };
     const end: Keyframe[] = [{ offset: at(contact), opacity: 1, easing: BOUNCE_EASE }, { opacity: 0 }];
     p.el.animate([{ opacity: 1 }, ...end], options);
-    p.shadow.animate([{ opacity: 1 }, { offset: at(flipMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
-    high.animate([{ opacity: 0 }, { offset: at(flipMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
+    p.shadow.animate([{ opacity: 1 }, { offset: at(startMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
+    high.animate([{ opacity: 0 }, { offset: at(startMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
     // While it flips, the stone stays in its own layer.
-    if (flipMs > 0) p.el.animate([{ zIndex: String(zOf(before)) }, { zIndex: String(zOf(before)) }], { duration: flipMs });
+    if (startMs > 0) p.el.animate([{ zIndex: String(zOf(before)) }, { zIndex: String(zOf(before)) }], { duration: startMs });
     high.animate(way, options);
     animate(p, way, way, options).onfinish = () => {
       drop(p);
@@ -412,31 +375,82 @@ export function createTable(
     const g = measure(state.deal);
     const sp = spotOf(state, stone);
     if (!sp) return;
-    const { left, top } = pixel(g, sp);
+    const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
   }
 
-  /** Ends a peek. With glide, the stone returns to its place in its own layer; otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns to its place in its own layer (lifted, if it is selected); otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
     peek = null;
     if (!glide) return;
     const sp = shown && spotOf(shown, p.stone);
-    if (sp) layer(p.piece, zOf(sp), shadowOf(sp));
+    if (sp) layer(p.piece, zOf(sp) + (selectedOf(shown!) === p.stone ? LIFT_Z : 0), shadowOf(sp));
     style(p.piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(p.left, p.top) });
   }
 
-  /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. */
-  function positionSlots(g: Geo) {
+  /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
+  function positionSlots(g: Geo, classic: boolean) {
     slots.forEach((d, i) => {
       const { left, top } = holderPixel(g, i);
+      d.hidden = classic;
       d.style.width = `${g.w}px`;
       d.style.height = `${RATIO * g.w}px`;
       d.style.transform = translate(left + E * g.w, top + E * g.w);
     });
+  }
+
+  /**
+   * Classic: the way of a removed pair. Both rise straight up to one layer above the highest stone on the board, rest, move apart
+   * if their facing edges are closer than APART_GAP, then speed up and clank at their midpoint, bouncing off as in Shelf.
+   * The clank axis is the longer one: sideways for side-by-side stones, vertical for stones above each other.
+   */
+  function clankPlan(prev: GameState, pair: readonly [number, number], g: Geo, flipping: boolean) {
+    const top = Math.max(...prev.deal.positions.map(([z], s) => (prev.gone[s] ? -1 : z)));
+    const L = top + 1;
+    const pos = (s: number): Position => prev.deal.positions[s];
+    const [a, b] = pair;
+    const horizontal = Math.abs(pos(a)[1] - pos(b)[1]) >= Math.abs(pos(a)[2] - pos(b)[2]);
+    const size = horizontal ? 1 : RATIO;
+    // Along the clank axis and across it, in stone widths, one layer up. Layers shift both alike, so the gaps are the board's.
+    const along = (s: number) => (horizontal ? pos(s)[1] / 2 - L * K : (pos(s)[2] * RATIO) / 2 - L * K);
+    const across = (s: number) => (horizontal ? (pos(s)[2] * RATIO) / 2 - L * K : pos(s)[1] / 2 - L * K);
+    const place = (m: number, c: number): Pixel =>
+      horizontal ? { left: g.boardLeft + m * g.w, top: g.boardTop + c * g.w } : { left: g.boardLeft + c * g.w, top: g.boardTop + m * g.w };
+    // The right or lower stone (hi) lies over the edge of the other one.
+    const hi = along(a) > along(b) ? a : b;
+    const side = (s: number) => (s === hi ? 1 : -1);
+    const gap = along(hi) - along(a === hi ? b : a) - size;
+    const apart = gap < APART_GAP;
+    const apartBy = apart ? (APART_GAP - gap) / 2 : 0;
+    const mid = (along(a) + along(b)) / 2;
+    const crossMid = (across(a) + across(b)) / 2;
+    const clankMs = MS * Math.sqrt(Math.max(gap, APART_GAP) / CLANK_REF_GAP);
+
+    const start = flipping ? LIFT_MS + MS : 0;
+    const arrival = start + RISE_MS;
+    const meetFrom = arrival + HOLD_MS;
+    const approachFrom = meetFrom + (apart ? APART_MS : 0);
+    const contact = approachFrom + clankMs;
+    const total = contact + MS;
+
+    /** The steps of one stone of the pair. A stone that turns over lifts first, then flips where it lies (it turns: `turns`). */
+    const stepsOf = (s: number, from: Pixel, turns: boolean): Step[] => {
+      const lift = { left: from.left - (K / 2) * g.w, top: from.top - (K / 2) * g.w };
+      const steps = [stepAt(0, from, turns ? EASE : IN_OUT_EASE)];
+      if (turns) steps.push(stepAt(LIFT_MS, lift, IN_OUT_EASE));
+      if (start > 0) steps.push(stepAt(start, turns ? lift : from, IN_OUT_EASE));
+      steps.push(stepAt(arrival, place(along(s), across(s))));
+      steps.push(stepAt(meetFrom, place(along(s), across(s)), apart ? EASE : CLANK_EASE));
+      if (apart) steps.push(stepAt(approachFrom, place(along(s) + side(s) * apartBy, across(s)), CLANK_EASE));
+      steps.push(stepAt(contact, place(mid + (side(s) * size) / 2, crossMid), BOUNCE_EASE));
+      steps.push(stepAt(total, place(mid + (side(s) * (size + CLANK_GAP)) / 2, crossMid)));
+      return steps;
+    };
+    return { total, start, arrival, contact, hi, stepsOf };
   }
 
   /** Returns the ms until the last animation of this move has finished. `pair` is [tapped, partner] when the move paired them. */
@@ -444,21 +458,25 @@ export function createTable(
     const prev = shown;
     shown = next;
     const g = measure(next.deal);
+    const classic = next.deal.mode === 'classic';
     root.style.setProperty('--edge', `${E * g.w}px`);
     root.style.setProperty('--stone', `${g.w}px`);
-    positionSlots(g);
+    positionSlots(g, classic);
     if (peek && prev && !sameSpot(spotOf(prev, peek.stone), spotOf(next, peek.stone))) endPeek(false);
 
-    // The tapped stone glides to the first open slot, its partner (if it comes from the board) to the next one.
+    const sel = selectedOf(next);
+    const wasSel = prev ? selectedOf(prev) : null;
+    // Shelf: the tapped stone glides to the first open slot, its partner (if it comes from the board) to the next one.
     // A partner in the holder stays where it is. They clank together around the midpoint of their slots.
+    const holderPair = classic ? undefined : pair;
     const slotOf = new Map<number, number>();
-    if (pair && prev) {
+    if (holderPair && prev) {
       let free = prev.holder.length;
-      for (const s of pair) slotOf.set(s, prev.holder.includes(s) ? prev.holder.indexOf(s) : free++);
+      for (const s of holderPair) slotOf.set(s, prev.holder.includes(s) ? prev.holder.indexOf(s) : free++);
     }
-    const mid = pair && prev ? (slotOf.get(pair[0])! + slotOf.get(pair[1])!) / 2 : 0;
-    const flipMs = pair && pair.some((s) => els.get(s)?.el.dataset.side === 'back') ? MS : 0;
-    const meetMs = pair && prev ? meetTime(Math.abs(slotOf.get(pair[0])! - slotOf.get(pair[1])!)) : 0;
+    const mid = holderPair && prev ? (slotOf.get(holderPair[0])! + slotOf.get(holderPair[1])!) / 2 : 0;
+    const flipMs = holderPair && holderPair.some((s) => els.get(s)?.el.dataset.side === 'back') ? MS : 0;
+    const meetMs = holderPair && prev ? meetTime(Math.abs(slotOf.get(holderPair[0])! - slotOf.get(holderPair[1])!)) : 0;
     // The pair clanks one layer above the holder: up and left, as on the board.
     const raised = (slot: number) => {
       const { left, top } = holderPixel(g, slot);
@@ -473,7 +491,10 @@ export function createTable(
     const longest = Math.max(0, ...glideMs.values());
     const meetFrom = flipMs + longest + HOLD_MS;
     const pairMs = meetFrom + meetMs;
-    let moveMs = pair ? pairMs + MS : MS;
+    // Classic: the lifts and flips of this move, and its pair.
+    const flipping = !!pair && pair.some((s) => els.get(s)?.el.dataset.side === 'back');
+    const clank = classic && pair && prev ? clankPlan(prev, pair, g, flipping) : null;
+    let moveMs = classic ? (clank ? clank.total : 0) : holderPair ? pairMs + MS : MS;
 
     next.deal.positions.forEach((_, s) => {
       const sp = spotOf(next, s);
@@ -482,9 +503,14 @@ export function createTable(
         if (!p) return;
         els.delete(s);
         // A paired stone that is still upside-down was flipped by the move.
-        if (p.el.dataset.side === 'back') {
+        const turns = p.el.dataset.side === 'back';
+        if (turns) {
           p.el.dataset.side = 'face';
-          flip(p);
+          flip(p, clank ? LIFT_MS : 0);
+        }
+        if (clank && pair!.includes(s)) {
+          leave(p, spotOf(prev!, s)!, LEAVING_Z + (s === clank.hi ? 1 : -1), clank.stepsOf(s, currentPixel(p.el), turns), clank.start, clank.arrival, clank.contact);
+          return;
         }
         const slot = slotOf.get(s);
         if (slot === undefined || !prev) {
@@ -499,12 +525,22 @@ export function createTable(
         // As on the board, the right stone lies over the side edge of the left one.
         const before = spotOf(prev, s)!;
         const ownMs = before.place === 'holder' ? longest : glideMs.get(s)!;
-        leave(p, before, raised(slot), beside(0), beside(CLANK_GAP), LEAVING_Z + side, flipMs, ownMs, meetFrom, pairMs);
+        const from = currentPixel(p.el);
+        const arrival = flipMs + ownMs;
+        const steps = [
+          ...(flipMs > 0 ? [stepAt(0, from)] : []),
+          stepAt(flipMs, from, IN_OUT_EASE),
+          stepAt(arrival, raised(slot)),
+          stepAt(meetFrom, raised(slot), CLANK_EASE),
+          stepAt(pairMs, beside(0), BOUNCE_EASE),
+          stepAt(pairMs + MS, beside(CLANK_GAP)),
+        ];
+        leave(p, before, LEAVING_Z + side, steps, flipMs, arrival, pairMs);
         return;
       }
       const fresh = !p;
       if (!p) {
-        p = createPiece(s, next.deal, sp.side);
+        p = createPiece(s, faceUrls[next.deal.stoneSet][next.deal.faces[s]], sp.side);
         els.set(s, p);
         root.append(p.shadow, p.el);
       }
@@ -512,10 +548,16 @@ export function createTable(
       p.el.dataset.side = sp.side;
       p.el.dataset.place = sp.place;
       style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px` });
-      if (turned && animated) flip(p);
+      // Classic: a selected stone is lifted. It lifts before it flips, and an upside-down one comes down only after it has turned back.
+      const lifted = sel === s;
+      const lifting = lifted !== (wasSel === s);
+      if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
+      if (classic && animated) moveMs = Math.max(moveMs, turned ? MS + LIFT_MS : lifting ? LIFT_MS : 0);
       if (peek?.stone === s) return;
-      layer(p, zOf(sp), shadowOf(sp));
-      const { left, top } = pixel(g, sp);
+      layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
+      if (lifted) p.el.dataset.selected = '';
+      else delete p.el.dataset.selected;
+      const { left, top } = pixel(g, sp, lifted);
       let timing = `${MS}ms ${EASE}`;
       const before = prev && spotOf(prev, s);
       if (animated && before && sp.place === 'holder') {
@@ -525,12 +567,13 @@ export function createTable(
           const ms = glideTime(from, { left, top }, g);
           timing = `${ms}ms ${IN_OUT_EASE}`;
           moveMs = Math.max(moveMs, ms);
-        } else if (pair) {
+        } else if (holderPair) {
           // The holder closes its gap only once the pair has met there. A stone still on its way does not stop for that: it arrives with the others.
           const onItsWay = Math.hypot(from.left - was.left, from.top - was.top) > 1;
           timing = onItsWay ? `${pairMs + MS}ms ${IN_OUT_EASE}` : `${MS}ms ${EASE} ${pairMs}ms`;
         }
       }
+      if (classic && animated && lifting) timing = lifted ? `${LIFT_MS}ms ${EASE}` : `${LIFT_MS}ms ${EASE} ${turned ? MS : 0}ms`;
       style(p, {
         transition: animated && !fresh ? `transform ${timing}` : 'none',
         transform: translate(left, top),

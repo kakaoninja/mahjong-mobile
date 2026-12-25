@@ -11,12 +11,14 @@ import {
   holderStones,
   liveStones,
   open,
+  openShelf,
   pointerDown,
   readGame,
   readStats,
   seedGame,
   type Seed,
   snapshot,
+  statsWith,
   stone,
   tap,
   tapAt,
@@ -35,30 +37,32 @@ async function moveToHolder(page: import('@playwright/test').Page, s: number) {
   await expect(stone(page, s)).toHaveAttribute('data-place', 'holder');
 }
 
-const level = (page: import('@playwright/test').Page, name: 'Easy' | 'Medium' | 'Hard' | 'Extreme') =>
+const level = (page: import('@playwright/test').Page, name: 'Easy' | 'Medium' | 'Hard' | 'Extreme' | 'Large' | 'Huge') =>
   page.getByRole('button', { name, exact: true });
 const resultPanel = (page: import('@playwright/test').Page) => page.locator('.result:not([hidden])');
 const newGame = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'New game' });
 const tryAgain = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'Try again' });
 
 test.describe('level choice', () => {
-  test('with no running game, four levels are offered and no stone is shown', async ({ page }) => {
+  test('with no running game, six levels are offered and no stone is shown', async ({ page }) => {
     await open(page);
-    await expect(level(page, 'Easy')).toBeVisible();
-    await expect(level(page, 'Medium')).toBeVisible();
-    await expect(level(page, 'Hard')).toBeVisible();
-    await expect(level(page, 'Extreme')).toBeVisible();
+    for (const name of ['Easy', 'Medium', 'Hard', 'Extreme', 'Large', 'Huge'] as const) {
+      await expect(level(page, name)).toBeVisible();
+    }
     await expect(liveStones(page)).toHaveCount(0);
   });
 
+  // Shelf mode, Traditional stones.
   for (const [name, count] of [
-    ['Easy', 48],
-    ['Medium', 72],
-    ['Hard', 100],
-    ['Extreme', 120],
+    ['Easy', 80],
+    ['Medium', 100],
+    ['Hard', 120],
+    ['Extreme', 144],
+    ['Large', 144],
+    ['Huge', 144],
   ] as const) {
     test(`starting ${name} shows ${count} stones and saves the new game`, async ({ page }) => {
-      await open(page);
+      await openShelf(page);
       await level(page, name).click();
       await expect(liveStones(page)).toHaveCount(count);
       const saved = await readGame(page);
@@ -148,7 +152,7 @@ test.describe('play on a hand-made board', () => {
       const frames = page.evaluate(
         ([s, slotNumbers, off]) =>
           new Promise<{ start: number; end: number; ys: number[] }>((resolve) => {
-            const el = document.querySelector(`[data-stone="${s}"]`)!;
+            const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
             const rects = slotNumbers.map((i) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect());
             const end = {
               // The slot marks the stone's base, one stone edge right of and below its face.
@@ -169,7 +173,7 @@ test.describe('play on a hand-made board', () => {
           }),
         [tapped, slots, name === 'with no partner' ? 0.09 : 0.18] as const,
       );
-      await tap(page.locator(`[data-stone="${tapped}"]`));
+      await tap(page.locator(`.table-host [data-stone="${tapped}"]`));
       const { start, end, ys } = await frames;
       const between = ys.filter((y) => y < start - 5 && y > end + 5);
       expect(between.length).toBeGreaterThanOrEqual(3);
@@ -186,7 +190,7 @@ test.describe('play on a hand-made board', () => {
     test(`a pair in ${where} glides to its own slots, clanks together side by side, then bounces off while it fades`, async ({ page }) => {
       await open(page, seedGame({ faces: [5, 5, 6, 7], holder: [...holder] }));
       const glide = await glideMs(page, 1, holder.length, true);
-      await tap(page.locator('[data-stone="1"]'));
+      await tap(page.locator('.table-host [data-stone="1"]'));
       // Stops both stones at fixed times, so that the check does not depend on the frame rate.
       const at = (ms: number) =>
         page.evaluate(([ms, tappedSlot]) => {
@@ -195,7 +199,7 @@ test.describe('play on a hand-made board', () => {
           const slot = (i: number) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect().x - width * 0.18;
           const slotTop = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().y - width * 0.18;
           const [partner, tapped] = [0, 1].map((s) => {
-            const el = document.querySelector(`[data-stone="${s}"]`)!;
+            const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
             for (const a of el.getAnimations()) {
               a.pause();
               a.currentTime = ms;
@@ -358,12 +362,7 @@ test.describe('pairs, flips and results', () => {
     await expect(level(page, 'Easy')).toBeVisible();
     await expect(liveStones(page)).toHaveCount(0);
     expect(await readGame(page)).toBeNull();
-    expect(await readStats(page)).toEqual({
-      easy: { played: 1, won: 1 },
-      medium: { played: 0, won: 0 },
-      hard: { played: 0, won: 0 },
-      extreme: { played: 0, won: 0 },
-    });
+    expect(await readStats(page)).toEqual(statsWith({ easy: { played: 1, won: 1 } }));
   });
 
   test('losing shows Try again, which gives the same deal; New game goes to the level choice', async ({ page }) => {
@@ -388,18 +387,13 @@ test.describe('pairs, flips and results', () => {
     await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
     await newGame(page).click();
     await expect(level(page, 'Easy')).toBeVisible();
-    expect(await readStats(page)).toEqual({
-      easy: { played: 2, won: 0 },
-      medium: { played: 0, won: 0 },
-      hard: { played: 0, won: 0 },
-      extreme: { played: 0, won: 0 },
-    });
+    expect(await readStats(page)).toEqual(statsWith({ easy: { played: 2, won: 0 } }));
   });
 
   test('losing on a full board drops all stones off the screen, then shows a usable panel', async ({ page }) => {
-    await open(page);
+    await openShelf(page);
     await level(page, 'Hard').click();
-    await expect(liveStones(page)).toHaveCount(100);
+    await expect(liveStones(page)).toHaveCount(120);
     // Four different faces, all face up, so that any four free stones lose.
     const game = (await readGame(page))!;
     const deal = { ...game.deal, faces: game.deal.faces.map((_, i) => i % 34), upsideDown: game.deal.faces.map(() => false) };
@@ -411,21 +405,21 @@ test.describe('pairs, flips and results', () => {
       state = tapStone(state, s).state;
     }
     await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
-    const visible = await page.$$eval('.stone', (els) => els.filter((el) => el.getBoundingClientRect().top < innerHeight).length);
+    const visible = await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getBoundingClientRect().top < innerHeight).length);
     expect(visible).toBe(0);
     await tap(tryAgain(page));
-    await expect(liveStones(page)).toHaveCount(100);
+    await expect(liveStones(page)).toHaveCount(120);
     await expect(stone(page, state.holder[0])).toBeInViewport();
   });
 
   test('a whole generated Easy game is played to the win from its solution', async ({ page }) => {
     test.setTimeout(240_000);
-    await open(page);
+    await openShelf(page);
     await level(page, 'Easy').click();
-    await expect(liveStones(page)).toHaveCount(48);
+    await expect(liveStones(page)).toHaveCount(80);
     await waitLanded(page);
     const solution = (await readGame(page))!.deal.solution;
-    let remaining = 48;
+    let remaining = 80;
 
     for (let i = 0; i < solution.length; i += 2) {
       const [a, b] = [solution[i], solution[i + 1]];
@@ -438,12 +432,7 @@ test.describe('pairs, flips and results', () => {
     }
 
     await expect(resultPanel(page).locator('.result-title')).toHaveText('Won', { timeout: 5000 });
-    expect(await readStats(page)).toEqual({
-      easy: { played: 1, won: 1 },
-      medium: { played: 0, won: 0 },
-      hard: { played: 0, won: 0 },
-      extreme: { played: 0, won: 0 },
-    });
+    expect(await readStats(page)).toEqual(statsWith({ easy: { played: 1, won: 1 } }));
     expect(await readGame(page)).toBeNull();
   });
 });
@@ -497,13 +486,13 @@ test.describe('start and end animation', () => {
   });
 
   test('stones fly in from off the screen in an order that never needs a blocked spot, and a reload shows them at once', async ({ page }) => {
-    await open(page);
+    await openShelf(page);
     // Read in the same task as the click, before the first stone moves.
     const { delays, visible } = await page.evaluate(() => {
       document.querySelector<HTMLElement>('[data-level="extreme"]')!.click();
       const delays: number[] = [];
       let visible = 0;
-      for (const el of document.querySelectorAll<HTMLElement>('.stone')) {
+      for (const el of document.querySelectorAll<HTMLElement>('.table-host .stone')) {
         delays[Number(el.dataset.stone)] = el.getAnimations()[0].effect!.getTiming().delay!;
         const box = el.getBoundingClientRect();
         if (box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight) visible++;
@@ -519,12 +508,12 @@ test.describe('start and end animation', () => {
       gone[s] = true;
     }
     await page.reload();
-    await expect(liveStones(page)).toHaveCount(120);
-    expect(await page.$$eval('.stone', (els) => els.filter((el) => el.getAnimations().length > 0).length)).toBe(0);
+    await expect(liveStones(page)).toHaveCount(144);
+    expect(await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getAnimations().length > 0).length)).toBe(0);
   });
 
   test('taps and drags do nothing until the last stone has landed', async ({ page }) => {
-    await open(page);
+    await openShelf(page);
     await level(page, 'Easy').click();
     const game = (await readGame(page))!;
     const first = game.deal.solution[0];
@@ -539,7 +528,7 @@ test.describe('start and end animation', () => {
       await drag(page, at, 40, 40);
     }
     // The checks above only count while stones still fly.
-    expect(await page.$$eval('.stone', (els) => els.some((el) => el.getAnimations().length > 0))).toBe(true);
+    expect(await page.$$eval('.table-host .stone', (els) => els.some((el) => el.getAnimations().length > 0))).toBe(true);
     expect(await readGame(page)).toEqual(game);
     await waitLanded(page);
     await tap(stone(page, first));
@@ -548,7 +537,7 @@ test.describe('start and end animation', () => {
 
   for (const kind of ['start', 'end'] as const) {
     test(`in the ${kind} animation stones and shadows keep their z level, and each shadow stays on its stone`, async ({ page }) => {
-      await open(page);
+      await openShelf(page);
       await level(page, 'Hard').click();
       await waitLanded(page);
       const game = (await readGame(page))!;
@@ -568,7 +557,7 @@ test.describe('start and end animation', () => {
         await level(page, 'Hard').click();
       }
       const seen = await page.evaluate(() => {
-        const stones = [...document.querySelectorAll<HTMLElement>('.stone')];
+        const stones = [...document.querySelectorAll<HTMLElement>('.table-host .stone')];
         const shadows = stones.map((el) => el.previousElementSibling as HTMLElement);
         const all = document.getAnimations();
         for (const a of all) a.pause();
@@ -613,7 +602,7 @@ test.describe('start and end animation', () => {
       page.evaluate((ms) => {
         const slots = [0, 1].map((i) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect());
         return [3, 0].map((s, i) => {
-          const el = document.querySelector(`[data-stone="${s}"]`)!;
+          const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
           for (const a of el.getAnimations()) {
             a.pause();
             a.currentTime = ms;
@@ -656,7 +645,11 @@ test.describe('start and end animation', () => {
       }
       return [...seen];
     });
-    expect(levels).toEqual(['6000/5999']);
+    // One level for the whole glide: the stone's own and its shadow's, one below, both above a stone in the highest layer of any board.
+    expect(levels).toHaveLength(1);
+    const [own, shadow] = levels[0].split('/').map(Number);
+    expect(shadow).toBe(own - 1);
+    expect(shadow).toBeGreaterThan(6 * 1000);
   });
 });
 
@@ -686,17 +679,12 @@ test.describe('saving and reloading', () => {
     await page.reload();
     await expect(level(page, 'Easy')).toBeVisible();
     await expect(resultPanel(page)).toHaveCount(0);
-    expect(await readStats(page)).toEqual({
-      easy: { played: 1, won: 1 },
-      medium: { played: 0, won: 0 },
-      hard: { played: 0, won: 0 },
-      extreme: { played: 0, won: 0 },
-    });
+    expect(await readStats(page)).toEqual(statsWith({ easy: { played: 1, won: 1 } }));
   });
 });
 
 test.describe('menu', () => {
-  test('the menu shows statistics, and closing it returns to the same game', async ({ page }) => {
+  test('the menu shows the statistics of the mode of the game, and closing it returns to the same game', async ({ page }) => {
     await open(
       page,
       seedGame({ faces: [0, 1, 2], upsideDown: [0] }),
@@ -710,18 +698,26 @@ test.describe('menu', () => {
     await page.getByRole('button', { name: 'Menu' }).click();
     const dialog = page.getByRole('dialog', { name: 'Statistics' });
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.mode-name')).toHaveText('Shelf mode');
+    await expect(dialog.locator('tbody tr')).toHaveCount(6);
     await expect(dialog.locator('tbody tr').nth(0)).toHaveText(/Easy\s*3\s*1/);
     await expect(dialog.locator('tbody tr').nth(1)).toHaveText(/Medium\s*2\s*0/);
     await expect(dialog.locator('tbody tr').nth(2)).toHaveText(/Hard\s*0\s*0/);
     await expect(dialog.locator('tbody tr').nth(3)).toHaveText(/Extreme\s*0\s*0/);
-    const creditLinks = dialog.locator('.credits a');
-    await expect(creditLinks).toHaveCount(2);
+    await expect(dialog.locator('tbody tr').nth(4)).toHaveText(/Large\s*0\s*0/);
+    await expect(dialog.locator('tbody tr').nth(5)).toHaveText(/Huge\s*0\s*0/);
+    await dialog.getByRole('button', { name: 'Licences and credits' }).click();
+    const credits = page.getByRole('dialog', { name: 'Licences and credits' });
+    await expect(dialog).toBeHidden();
+    const creditLinks = credits.locator('.credits a');
+    await expect(creditLinks).toHaveCount(4);
     for (const link of await creditLinks.all()) {
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener');
     }
-    await expect(dialog.locator('.licences a')).toHaveAttribute('href', /licences\.txt$/);
+    await expect(credits.locator('.licences a')).toHaveAttribute('href', /licences\.txt$/);
 
+    await credits.getByRole('button', { name: 'Back' }).click();
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
     expect(await snapshot(page)).toEqual(before);
@@ -786,7 +782,7 @@ async function sampleFlip(page: Page, s: number, act: () => Promise<void>) {
         const out = { stone: [] as [number, number][], shadow: [] as number[], wall: [] as number[] };
         const t0 = performance.now();
         const step = () => {
-          const el = document.querySelector<HTMLElement>(`[data-stone="${s}"]`);
+          const el = document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`);
           const parts = el ? [...el.querySelectorAll('.lid, .wall')].map((x) => x.getBoundingClientRect()) : [];
           if (el && parts.length > 0) {
             const box = el.getBoundingClientRect();
@@ -859,8 +855,8 @@ test.describe('animations', () => {
     await tap(stone(page, 1));
     await expect(holderStones(page)).toHaveCount(0);
     await expect(page.locator('.stone.fading')).toHaveCount(0);
-    await expect(page.locator('.stone')).toHaveCount(1);
-    await expect(page.locator('.shadow')).toHaveCount(1);
+    await expect(page.locator('.table-host .stone')).toHaveCount(1);
+    await expect(page.locator('.table-host .shadow')).toHaveCount(1);
   });
 });
 
@@ -870,18 +866,18 @@ test.describe('upside-down switch', () => {
     const toggle = page.getByRole('switch', { name: 'Upside-down stones' });
     await expect(toggle).toBeChecked();
     // The input is 1 px and hidden under its track, so the label is clicked.
-    await page.locator('.switch').click();
+    await page.locator('.switch', { hasText: 'Upside-down stones' }).click();
     await expect(toggle).not.toBeChecked();
     await page.reload();
     await expect(toggle).not.toBeChecked();
 
     await level(page, 'Hard').click();
-    await expect(liveStones(page)).toHaveCount(100);
-    await expect(page.locator('.stone[data-side="back"]')).toHaveCount(0);
+    await expect(liveStones(page)).toHaveCount(120);
+    await expect(page.locator('.table-host .stone[data-side="back"]')).toHaveCount(0);
     expect((await readGame(page))?.deal.upsideDown.some(Boolean)).toBe(false);
 
     await page.reload();
-    await expect(liveStones(page)).toHaveCount(100);
-    await expect(page.locator('.stone[data-side="back"]')).toHaveCount(0);
+    await expect(liveStones(page)).toHaveCount(120);
+    await expect(page.locator('.table-host .stone[data-side="back"]')).toHaveCount(0);
   });
 });

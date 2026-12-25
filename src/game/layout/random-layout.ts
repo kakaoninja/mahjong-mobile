@@ -14,10 +14,12 @@ import { optimizeMapping } from './optimize';
 // - Uses a 1-step grid for x and y
 
 const maxMappingPasses = 100;
+// Fewer than in the original: a base layer that cannot be filled in some tries hardly ever can, and each try is slow.
+const maxFillPasses = 15;
 
 function generateRandomMappingRaw(mirrorX: boolean, mirrorY: boolean, mode: string): Mapping {
 	const mapping = generateBaseLayer(mirrorX, mirrorY, mode);
-	for (let index = 0; index < maxMappingPasses; index++) {
+	for (let index = 0; index < maxFillPasses; index++) {
 		const filled = fillLayout(mapping, mirrorX, mirrorY);
 		if (filled.length === TARGET_COUNT) {
 			return filled;

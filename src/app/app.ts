@@ -1,12 +1,17 @@
 import './app.css';
+import { applyLook } from '../art/backs';
 import { generateDeal } from '../game/deal';
 import * as rules from '../game/rules';
-import type { GameState, Level, MoveResult } from '../game/types';
+import type { GameState, MoveResult } from '../game/types';
 import { createTable } from '../view/table';
 import { createMenu } from './menu';
-import { deviceStore, finishGame, loadGame, loadUpsideDown, saveGame, saveUpsideDown } from './storage';
+import { createScatter } from './scatter';
+import { createStart } from './start';
+import { createTheme } from './theme';
+import { deviceStore, finishGame, loadGame, loadSettings, saveGame, saveSetting } from './storage';
+import type { Settings } from './storage';
 
-/** A tap that moves stones to the holder is ignored this soon after the last one that did. */
+/** A tap that moves stones to the holder is ignored this soon after the last one that did. Shelf mode only. */
 const HOLDER_GAP_MS = 150;
 
 export function startApp(app: HTMLElement): void {
@@ -20,21 +25,35 @@ export function startApp(app: HTMLElement): void {
 
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();
 
+  // First, before anything is saved: loadSettings decides new or existing player and saves that choice.
+  // Every game uses the Traditional stones: the choice of a stone set is hidden for now, and what is saved of it is ignored.
+  const settings: Settings = { ...loadSettings(store), stoneSet: 'traditional' };
+  applyLook(app, settings);
   let game: GameState | null = loadGame(store);
-  let upsideDown = loadUpsideDown(store);
-  const toggle = find<HTMLInputElement>('.switch input');
-  toggle.checked = upsideDown;
-  toggle.addEventListener('change', () => {
-    upsideDown = toggle.checked;
-    saveUpsideDown(store, upsideDown);
+  if (game) game = { ...game, deal: { ...game.deal, stoneSet: 'traditional' } };
+
+  function change<K extends keyof Settings>(key: K, value: Settings[K]) {
+    settings[key] = value;
+    saveSetting(store, key, value);
+    applyLook(app, settings);
+    start.sync(settings);
+    for (const theme of themes) theme.sync(settings);
+    scatter.update(settings);
+  }
+
+  const start = createStart(choice, {
+    play: (level) => startGame(rules.newGame(generateDeal(level, settings))),
+    change,
   });
+  const themes = [...app.querySelectorAll<HTMLElement>('.theme')].map((panel) => createTheme(panel, change));
+  const scatter = createScatter(find('.scatter'), find('.choice-panel'));
 
   let lastToHolder = -Infinity;
   const table = createTable(tableHost, {
     tapStone: (stone, time) => {
       if (!game) return;
       const next = rules.tapStone(game, stone);
-      if (next.events.some((e) => e.type === 'toHolder' || e.type === 'pair')) {
+      if (game.deal.mode === 'shelf' && next.events.some((e) => e.type === 'toHolder' || e.type === 'pair')) {
         if (time - lastToHolder < HOLDER_GAP_MS) return;
         lastToHolder = time;
       }
@@ -44,8 +63,10 @@ export function startApp(app: HTMLElement): void {
       if (game) move(rules.tapOutside(game));
     },
   });
+  const menuButton = find<HTMLButtonElement>('.menu-button');
   const openMenu = createMenu(find<HTMLDialogElement>('dialog'), store);
-  find<HTMLButtonElement>('.menu-button').addEventListener('click', openMenu);
+  // A running game shows its own mode; otherwise the mode setting.
+  menuButton.addEventListener('click', () => openMenu(game ? game.deal.mode : settings.mode, game !== null));
 
   function move(next: MoveResult) {
     if (!game || next.events.length === 0) return;
@@ -57,7 +78,7 @@ export function startApp(app: HTMLElement): void {
       return;
     }
     // Counting and removing the running game happen in one step, so a reload never counts it twice.
-    finishGame(store, game.deal.level, game.status === 'won');
+    finishGame(store, game.deal, game.status === 'won');
     setTimeout(showResult, game.status === 'won' ? played : table.fall());
   }
 
@@ -75,8 +96,11 @@ export function startApp(app: HTMLElement): void {
     tableHost.hidden = game === null;
     choice.hidden = game !== null;
     if (game) {
+      scatter.hide();
       table.show(game);
       if (game.status !== 'playing') showResult();
+    } else {
+      scatter.place(settings);
     }
   }
 
@@ -87,9 +111,6 @@ export function startApp(app: HTMLElement): void {
     table.flyIn();
   }
 
-  choice.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((button) => {
-    button.addEventListener('click', () => startGame(rules.newGame(generateDeal(button.dataset.level as Level, upsideDown))));
-  });
   find<HTMLButtonElement>('[data-action="new"]').addEventListener('click', () => {
     game = null;
     render();
@@ -98,5 +119,7 @@ export function startApp(app: HTMLElement): void {
     if (game) startGame(rules.newGame(game.deal));
   });
 
+  start.sync(settings);
+  for (const theme of themes) theme.sync(settings);
   render();
 }

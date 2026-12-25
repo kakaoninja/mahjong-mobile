@@ -1,0 +1,341 @@
+import type { Page } from '@playwright/test';
+import type { GameState, Position } from '../src/game/types';
+import {
+  centre,
+  emptyPoint,
+  expect,
+  holderStones,
+  isPhone,
+  liveStones,
+  open,
+  pointerDown,
+  readGame,
+  readStats,
+  seedGame,
+  type Seed,
+  snapshot,
+  stone,
+  tap,
+  tapAt,
+  test,
+  waitLanded,
+} from './helpers';
+
+/** A Classic game from a hand-made board. */
+const classic = (seed: Seed) => seedGame({ ...seed, mode: 'classic', faces: [...seed.faces] });
+const resultPanel = (page: Page) => page.locator('.result:not([hidden])');
+const newGame = (page: Page) => page.getByRole('button', { name: 'New game' });
+const tryAgain = (page: Page) => page.getByRole('button', { name: 'Try again' });
+const selected = async (page: Page, s: number) => expect(stone(page, s)).toHaveAttribute('data-selected', '');
+const notSelected = async (page: Page, s: number) => expect(stone(page, s)).not.toHaveAttribute('data-selected');
+
+/** The same game with other positions, for stones on different layers or stacked. */
+function withPositions(game: GameState, positions: Position[]): GameState {
+  return { ...game, deal: { ...game.deal, positions } };
+}
+
+test.describe('board without a holder', () => {
+  test('no holder slot is shown, and no stone goes to a holder', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2] }));
+    await expect(page.locator('.slot')).toHaveCount(4);
+    for (const slot of await page.locator('.slot').all()) await expect(slot).toBeHidden();
+    await tap(stone(page, 0));
+    await expect(holderStones(page)).toHaveCount(0);
+    expect((await readGame(page))?.holder).toEqual([]);
+  });
+});
+
+test.describe('selection', () => {
+  test('a face-up stone is selected by a tap, and a second tap deselects it', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2], spread: true }));
+    await tap(stone(page, 0));
+    await selected(page, 0);
+    expect((await readGame(page))?.selected).toBe(0);
+    await tap(stone(page, 0));
+    await notSelected(page, 0);
+    expect((await readGame(page))?.selected).toBeNull();
+  });
+
+  test('selecting another stone deselects the first', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2], spread: true }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 2));
+    await selected(page, 2);
+    await notSelected(page, 0);
+    expect((await readGame(page))?.selected).toBe(2);
+  });
+
+  test('an upside-down stone flips and is selected; tapping outside turns it back', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2], upsideDown: [0], spread: true }));
+    await tap(stone(page, 0));
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'face');
+    await selected(page, 0);
+    expect((await readGame(page))?.flipped).toBe(0);
+    const outside = await emptyPoint(page);
+    await tapAt(page, outside.x, outside.y);
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'back');
+    await notSelected(page, 0);
+    expect(await readGame(page)).toMatchObject({ flipped: null, selected: null });
+  });
+
+  test('a tap outside the stones deselects a face-up selection', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2], spread: true }));
+    await tap(stone(page, 1));
+    const outside = await emptyPoint(page);
+    await tapAt(page, outside.x, outside.y);
+    await notSelected(page, 1);
+    expect((await readGame(page))?.selected).toBeNull();
+  });
+
+  test('a tap on a blocked stone keeps the selection', async ({ page }) => {
+    // A row: the middle stone is blocked on both sides.
+    await open(page, classic({ faces: [0, 1, 2] }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await selected(page, 0);
+    expect((await readGame(page))?.selected).toBe(0);
+  });
+
+  test('a peek keeps the selection and changes nothing', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2, 3, 4], spread: true }));
+    await tap(stone(page, 0));
+    const before = await readGame(page);
+    const shape = await snapshot(page);
+    const start = await centre(stone(page, 2));
+    const press = await pointerDown(page, start);
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
+    await press.up();
+    await expect.poll(() => snapshot(page)).toEqual(shape);
+    expect(await readGame(page)).toEqual(before);
+    await selected(page, 0);
+  });
+});
+
+test.describe('pairs', () => {
+  test('two face-up stones of one face pair up', async ({ page }) => {
+    // A second pair is left, so the game goes on after the first.
+    await open(page, classic({ faces: [5, 5, 6, 6], spread: true }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await expect(liveStones(page)).toHaveCount(2);
+    await expect(stone(page, 2)).toBeVisible();
+    expect(await readGame(page)).toMatchObject({ selected: null, flipped: null, status: 'playing' });
+  });
+
+  test('a face-up selected stone pairs with an upside-down stone of its face', async ({ page }) => {
+    await open(page, classic({ faces: [5, 5, 6, 6], upsideDown: [1], spread: true }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await expect(liveStones(page)).toHaveCount(2);
+    await expect(stone(page, 2)).toBeVisible();
+    expect(await readGame(page)).toMatchObject({ selected: null, flipped: null });
+  });
+
+  test('a seen upside-down stone matching the flipped stone pairs with it', async ({ page }) => {
+    await open(page, classic({ faces: [5, 5, 6, 6], upsideDown: [0, 1], flipped: 0, seen: [1], spread: true }));
+    await tap(stone(page, 1));
+    await expect(liveStones(page)).toHaveCount(2);
+    expect(await readGame(page)).toMatchObject({ flipped: null });
+  });
+
+  test('a flipped stone tapped again pairs with the stone that turned back when it was flipped', async ({ page }) => {
+    await open(page, classic({ faces: [5, 5, 6], upsideDown: [0, 1], spread: true }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'back');
+    await tap(stone(page, 1));
+    await expect(liveStones(page)).toHaveCount(1);
+    await expect(stone(page, 2)).toBeVisible();
+  });
+
+  test('a flipped stone tapped again turns back when its partner is not the one that turned back', async ({ page }) => {
+    await open(page, classic({ faces: [5, 6, 7], upsideDown: [0], spread: true }));
+    await tap(stone(page, 0));
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'face');
+    await tap(stone(page, 0));
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'back');
+    await expect(liveStones(page)).toHaveCount(3);
+    expect(await readGame(page)).toMatchObject({ flipped: null });
+  });
+});
+
+test.describe('blocked, and fast taps', () => {
+  test('two pairs tapped within 150 ms both count', async ({ page }) => {
+    // Pairs 0-1 and 2-3 on a free board of five. Stone 4 is left over, so the game is lost after the second pair.
+    await open(page, classic({ faces: [0, 0, 1, 1, 2], spread: true }));
+    const at = await Promise.all([0, 1, 2, 3].map((s) => centre(stone(page, s))));
+    for (const { x, y } of at) {
+      if (isPhone()) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    }
+    // Lost only after both pairs: one pair alone leaves three stones with a pair among them.
+    await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
+  });
+});
+
+test.describe('win and loss', () => {
+  test('winning shows the panel, and New game starts again from the level choice with Classic stats', async ({ page }) => {
+    await open(page, classic({ faces: [7, 7] }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await expect(resultPanel(page).locator('.result-title')).toHaveText('Won');
+    await expect(tryAgain(page)).toBeHidden();
+    await newGame(page).click();
+    await expect(page.getByRole('button', { name: 'Easy', exact: true })).toBeVisible();
+    await expect(liveStones(page)).toHaveCount(0);
+    expect(await readGame(page)).toBeNull();
+    expect((await readStats(page))?.classic.easy).toEqual({ played: 1, won: 1 });
+  });
+
+  test('losing falls the stones off the screen, then Try again gives the same deal', async ({ page }) => {
+    // Stones 0 and 1 pair; the two left over have different faces and no pair: lost.
+    await open(page, classic({ faces: [0, 0, 1, 2], spread: true }));
+    const deal = (await readGame(page))!.deal;
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
+    await expect(tryAgain(page)).toBeVisible();
+    await expect(newGame(page)).toBeVisible();
+    const visible = await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getBoundingClientRect().top < innerHeight).length);
+    expect(visible).toBe(0);
+
+    await tryAgain(page).click();
+    await expect(liveStones(page)).toHaveCount(4);
+    await expect(resultPanel(page)).toHaveCount(0);
+    expect((await readGame(page))?.deal).toEqual(deal);
+    await waitLanded(page);
+  });
+});
+
+test.describe('reloading', () => {
+  test('reloading with a selected stone restores it exactly', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 2], spread: true }));
+    await tap(stone(page, 1));
+    const before = await snapshot(page);
+    const saved = await readGame(page);
+    await page.reload();
+    await expect(liveStones(page)).toHaveCount(3);
+    expect(await snapshot(page)).toEqual(before);
+    expect(await readGame(page)).toEqual(saved);
+    await selected(page, 1);
+  });
+
+  test('reloading with a flipped stone restores it face up and selected', async ({ page }) => {
+    await open(page, classic({ faces: [5, 6, 7], upsideDown: [0, 1], spread: true }));
+    await tap(stone(page, 0));
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'face');
+    const saved = await readGame(page);
+    await page.reload();
+    await expect(stone(page, 0)).toHaveAttribute('data-side', 'face');
+    await selected(page, 0);
+    expect(await readGame(page)).toEqual(saved);
+  });
+});
+
+test.describe('layout', () => {
+  test('the board uses the space of the holder and stays clear of the menu button', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Easy', exact: true }).click();
+    await expect(liveStones(page)).toHaveCount(80);
+    await waitLanded(page);
+    const { ratio, clear } = await page.evaluate(() => {
+      const table = document.querySelector('.table-host')!.getBoundingClientRect();
+      const menu = document.querySelector('.menu-button')!.getBoundingClientRect();
+      const boxes = [...document.querySelectorAll('.table-host .stone')].map((el) => el.getBoundingClientRect());
+      const top = Math.min(...boxes.map((b) => b.top));
+      const bottom = Math.max(...boxes.map((b) => b.bottom));
+      return {
+        ratio: (bottom - top) / table.height,
+        clear: boxes.every((b) => !(b.right > menu.left && b.top < menu.bottom && b.bottom > menu.top)),
+      };
+    });
+    expect(clear, 'no stone under the menu button').toBe(true);
+    expect(ratio, 'share of the table height the board takes').toBeGreaterThan(0.6);
+  });
+});
+
+/** Boxes of stones at the given times of their animations. The animations are paused here and set to each time. */
+function boxesAt(page: Page, stones: number[], times: number[]) {
+  return page.evaluate(
+    ({ stones, times }) => {
+      const els = stones.map((s) => document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`)!);
+      const anims = els.flatMap((el) => el.getAnimations());
+      for (const a of anims) a.pause();
+      return times.map((t) => {
+        for (const a of anims) a.currentTime = t;
+        return els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        });
+      });
+    },
+    { stones, times },
+  );
+}
+
+/** Where the stones rest now. */
+const restingBoxes = (page: Page, stones: number[]) =>
+  page.evaluate((stones) => {
+    return stones.map((s) => {
+      const r = document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`)!.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+  }, stones);
+
+/** A rise takes 0.2 s, then the stones rest 0.05 s. Stones move 0.09 stone widths per layer, up and left. */
+const RISE_MS = 200;
+const REST_MS = 50;
+const K = 0.09;
+
+test.describe('pair animation', () => {
+  test('a pair rises straight up-left by the same amount per layer, and both arrive together', async ({ page }) => {
+    // Stone 0 on the bottom layer, stone 1 one layer up and two stones to the right: the pair rises to layer 2.
+    await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [1, 4, 0]]));
+    // Stone 0 is selected first: it lifts half a layer, and the rise starts from there.
+    await tap(stone(page, 0));
+    await expect.poll(() => stone(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0);
+    const rest = await restingBoxes(page, [0, 1]);
+    await tap(stone(page, 1));
+    const [atStart, atArrival, atRested] = await boxesAt(page, [0, 1], [0, RISE_MS, RISE_MS + REST_MS]);
+    const w = rest[0].w;
+    // Layers each stone rises from where it rests: stone 0 from half a layer up, stone 1 from its layer.
+    const layersUp = [1.5, 1];
+    for (const [i, layers] of layersUp.entries()) {
+      expect(Math.abs(atStart[i].x - rest[i].x), `stone ${i} at rest at 0 ms`).toBeLessThan(1.5);
+      expect(Math.abs(atArrival[i].x - rest[i].x + layers * K * w), `stone ${i}: x shift is one layer per layer, no sideways part`).toBeLessThan(1.5);
+      expect(Math.abs(atArrival[i].y - rest[i].y + layers * K * w), `stone ${i}: y shift is one layer per layer`).toBeLessThan(1.5);
+      expect(Math.abs(atRested[i].x - atArrival[i].x) + Math.abs(atRested[i].y - atArrival[i].y), `stone ${i} rests`).toBeLessThan(1.5);
+    }
+  });
+
+  test('side by side, the stones move apart first, then their long edges touch at the same height', async ({ page }) => {
+    await open(page, classic({ faces: [5, 5] }));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    const times = Array.from({ length: 201 }, (_, i) => i * 5);
+    const frames = await boxesAt(page, [0, 1], times);
+    const gap = frames.map(([a, b]) => (b.x - (a.x + a.w)) / a.w);
+    const offset = frames.map(([a, b]) => Math.abs(b.y - a.y));
+    const apartWindow = times.flatMap((t, i) => (t > RISE_MS + REST_MS && t < RISE_MS + REST_MS + 200 ? [gap[i]] : []));
+    expect(Math.max(...apartWindow), 'the stones move apart first').toBeGreaterThan(0.35);
+    const contact = times.findIndex((t, i) => t > RISE_MS + REST_MS + 200 && gap[i] <= 0.02);
+    expect(contact, 'then they touch again').toBeGreaterThan(-1);
+    expect(offset[contact], 'at the same height').toBeLessThan(1);
+    expect(gap[contact + 60], 'and bounce apart after 300 ms').toBeCloseTo(0.2, 1);
+  });
+
+  test('one above the other, the stones touch with their short edges, at the same x', async ({ page }) => {
+    await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [0, 0, 2]]));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    const times = Array.from({ length: 201 }, (_, i) => i * 5);
+    const frames = await boxesAt(page, [0, 1], times);
+    const gap = frames.map(([a, b]) => (b.y - (a.y + a.h)) / a.w);
+    const side = frames.map(([a, b]) => Math.abs(b.x - a.x));
+    const apartWindow = times.flatMap((t, i) => (t > RISE_MS + REST_MS && t < RISE_MS + REST_MS + 200 ? [gap[i]] : []));
+    expect(Math.max(...apartWindow), 'the stones move apart first').toBeGreaterThan(0.35);
+    const contact = times.findIndex((t, i) => t > RISE_MS + REST_MS + 200 && gap[i] <= 0.02);
+    expect(contact, 'then they touch again').toBeGreaterThan(-1);
+    expect(side[contact], 'at the same x').toBeLessThan(1);
+  });
+});

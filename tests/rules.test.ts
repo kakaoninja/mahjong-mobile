@@ -10,6 +10,8 @@ const spread = (n: number): Position[] => Array.from({ length: n }, (_, i) => [0
 function makeDeal(faces: number[], upsideDown: number[] = [], positions = spread(faces.length)): Deal {
   return {
     level: 'easy',
+    mode: 'shelf',
+    stoneSet: 'riichi',
     positions,
     faces,
     upsideDown: faces.map((_, i) => upsideDown.includes(i)),
@@ -138,14 +140,16 @@ describe('holder and flipped stone', () => {
   });
 
   test('a lost game falls apart completely, and every board stone is free when it falls', () => {
-    const { positions } = generateDeal('easy');
+    const { positions } = generateDeal('easy', { mode: 'shelf', stoneSet: 'riichi', upsideDown: true });
     const all = neighbours(positions);
     let state = newGame({ ...makeDeal(positions.map((_, i) => i)), positions });
     while (state.status === 'playing') state = tapStone(state, positions.findIndex((_, s) => canTap(state, s))).state;
     expect(state.status).toBe('lost');
 
+    // Stones removed as pairs do not fall. Faces 34-37 and 38-41 match each other, so pairs do occur here.
     const order = fallOrder(state);
-    expect([...order].sort((a, b) => a - b)).toEqual(positions.map((_, i) => i));
+    const standing = positions.map((_, i) => i).filter((i) => !state.gone[i] || state.holder.includes(i));
+    expect([...order].sort((a, b) => a - b)).toEqual(standing);
     const gone = [...state.gone];
     for (const s of order) {
       if (!state.holder.includes(s)) expect(isFree(all, gone, s)).toBe(true);
@@ -219,6 +223,22 @@ test('a stone in the holder has left the board: it frees its neighbours and cann
   expect(state.gone).toEqual([true, false, false]);
   expect(canTap(state, 1)).toBe(true);
   expect(tapStone(state, 0)).toEqual({ state, events: [] });
+});
+
+describe('flowers and seasons in Shelf mode', () => {
+  test('any flower matches any flower, and any season matches any season', () => {
+    // Stone 0 goes to the holder. Stone 1 is another flower, stone 2 another season.
+    const flowers = taps(start(makeDeal([34, 36, 38, 39])), 0);
+    expect(tapStone(flowers.state, 1).events).toEqual([{ type: 'pair', stones: [1, 0] }]);
+    const seasons = taps(start(makeDeal([38, 36, 39])), 0);
+    expect(tapStone(seasons.state, 2).events).toEqual([{ type: 'pair', stones: [2, 0] }]);
+  });
+
+  test('a flower does not match a season or a plain face', () => {
+    const s = taps(start(makeDeal([34, 38, 0])), 0);
+    expect(tapStone(s.state, 1).events).toEqual([{ type: 'toHolder', stone: 1 }]);
+    expect(tapStone(s.state, 2).events).toEqual([{ type: 'toHolder', stone: 2 }]);
+  });
 });
 
 describe('win, loss and immutability', () => {

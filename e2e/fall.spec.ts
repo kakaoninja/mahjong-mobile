@@ -10,10 +10,11 @@ function pyramid(): GameState {
   );
   const none = positions.map(() => false);
   return {
-    deal: { level: 'easy', positions, faces: positions.map((_, i) => i), upsideDown: none, solution: [] },
+    deal: { level: 'easy', mode: 'shelf', stoneSet: 'traditional', positions, faces: positions.map((_, i) => i), upsideDown: none, solution: [] },
     gone: none,
     holder: [],
     flipped: null,
+    selected: null,
     seen: none,
     previous: null,
     status: 'playing',

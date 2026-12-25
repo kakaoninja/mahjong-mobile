@@ -1,6 +1,6 @@
 # Design
 
-Agreed with the user on 2026-12-23. Items marked *(default)* were not discussed and fill a gap;
+Agreed with the user on 2026-12-23; Classic mode, larger levels and themes on 2026-12-25. Items marked *(default)* were not discussed and fill a gap;
 everything else is a user decision.
 
 ## Purpose
@@ -15,17 +15,36 @@ may be publicly accessible, and must never sleep, expire or need a connection on
 |---|---|
 | Stone | One mahjong tile |
 | Board | The play area with the stacked stones |
-| Holder | The 4 slots at the top of the screen |
+| Shelf mode | The game with the holder |
+| Classic mode | The game without a holder: pairs are removed straight from the board |
+| Holder | Shelf only: the 4 slots at the top of the screen |
 | Free | Nothing on top, and the left or the right side is open |
 | Upside-down stone | A stone on the board showing its back |
 | Flipped stone | The one upside-down stone currently turned face up |
+| Selected stone | Classic only: the one stone waiting for its partner. A flipped stone is also the selected stone |
 | Peek | Holding and dragging a stone aside to see what is under it |
 | Deal | A layout plus the faces and upside-down stones on it |
+| Stone set | Riichi (34 faces, 136 stones) or Traditional (42 faces, 144 stones) |
+| Back | The pattern on an upside-down stone |
 
 ## Rules
 
-Only identical stones match. There are no flowers or seasons.
 Only free stones react. A blocked stone does nothing at all when tapped or dragged.
+There is no undo, hint or shuffle.
+
+**Matching**, in both modes:
+
+- Riichi: only identical faces match.
+- Traditional: any flower matches any flower, and any season matches any season. All other faces match only themselves.
+- A set has each flower and each season once, and every other face four times. No stone may appear more often than that.
+- Whether flowers and seasons appear is left to chance. Only the 144-stone levels always contain them all.
+
+A running game cannot be abandoned or restarted. It ends by winning or losing.
+This cannot trap the player: in Shelf at least one stone is always free to tap while stones remain, and Classic ends when no free pair is left.
+
+Every deal has a winning path in its own mode. With hidden stones the player can still lose by not knowing them; that is accepted.
+
+### Shelf mode
 
 | Action | Result |
 |---|---|
@@ -51,62 +70,124 @@ Only free stones react. A blocked stone does nothing at all when tapped or dragg
 - Stones in the holder cannot be taken back. *(default)* Tapping the holder counts as tapping outside the stones.
 - **Win:** board and holder are empty.
 - **Loss:** 4 stones in the holder and no pair among them. A 4th stone that completes a pair is safe.
-- There is no undo, hint or shuffle.
-- A running game cannot be abandoned or restarted. It ends by winning or losing.
-  This cannot trap the player: while stones remain, at least one is always free to tap.
 
-Every deal has a winning path. With hidden stones the player can still lose by not knowing them; that is accepted.
+### Classic mode
+
+At most one stone is selected at a time.
+
+| Tap | Result |
+|---|---|
+| Free face-up stone, matches the selected stone (also a flipped one) | Both are removed |
+| Free face-up stone, no match | It becomes the selected stone; the previous one is deselected or turns back |
+| Free upside-down stone, matches a selected face-up stone | It flips and both are removed |
+| Free upside-down stone that was seen before, matches the flipped stone | It flips and both are removed |
+| Any other free upside-down stone | It flips and becomes the selected stone; the previous one is deselected or turns back |
+| The flipped stone again, partner is the upside-down stone that turned back when it was flipped | The partner flips and both are removed |
+| The flipped stone again otherwise | It turns back |
+| The selected face-up stone again | It is deselected |
+| Outside the stones | The selected stone is deselected or turns back |
+| A blocked stone | Nothing; the selection stays |
+| Drag a free stone | Peek, as in Shelf mode. It does not change the selection |
+
+- "Seen" means the same as in Shelf mode.
+- **Win:** the board is empty.
+- **Loss:** stones remain, but no two free stones match. It ends at once, after the last pair's animation, with the existing fall and result panel.
+  Hidden faces count: while a free pair exists, the game goes on even if the player cannot see it.
 
 ## Levels
 
-The holder always has 4 slots.
+They apply to both modes. In Shelf mode the holder always has 4 slots.
 
-| Level | Stones | Layers | Upside down | Bot win rate |
-|---|---|---|---|---|
-| Easy | 48 | 2-3 | about 10% | at least 90% |
-| Medium | 72 | 3-4 | about 20% | 50-80% |
-| Hard | 100 | 4-5 | about 40% | below 40% |
-| Extreme | 120 | 5-6 | 40 stones, as many as Hard | below 5% |
+| Level | Board (wide x tall) | Stones, Traditional | Stones, Riichi | Layers | Upside down | Bot win rate |
+|---|---|---|---|---|---|---|
+| Easy | 5x7 | 80 | 80 | 2-3 | 8 | at least 90% |
+| Medium | 5x7 | 100 | 100 | 3-4 | 20 | 50-80% |
+| Hard | 5x7 | 120 | 120 | 4-5 | 48 | below 40% |
+| Extreme | 5x7 | 144 | 136 | 5-6 | 48 | below 5% |
+| Large | 6x8 | 144 | 136 | 4-5 *(default)* | 48 | below 5% |
+| Huge | 7x9 | 144 | 136 | 4-5 *(default)* | 48 | below 5% |
 
-Extreme is also dealt differently:
+- Large and Huge are bigger versions of Extreme.
+- Boards are centred horizontally and vertically in the free area. Large and Huge have smaller stones so that the whole board fits,
+  and in Shelf mode the holder's stones shrink with them.
+- Every new game has a newly generated layout.
 
-- The four stones of one face are never all visible at the start.
+**Shelf** Extreme, Large and Huge are also dealt differently:
+
+- The four stones of one face are never all visible at the start. The same goes for the four flowers and the four seasons. *(default)*
 - The partner of a stone that is free at the start is usually blocked. Pairs that are open at the start are allowed.
 - The winning path fills 3 of the 4 holder slots.
 
-**Bot win rate** decides whether a deal is hard enough. The bot sees all faces, takes any available pair,
-and otherwise moves a random free stone to the holder. Deal candidates and keep one inside the range.
+**Classic** never uses this: such a winning path needs the holder. There only the win rate decides.
+
+**Bot win rate** decides whether a deal is hard enough. Both bots see all faces.
+The Shelf bot takes any available pair, and otherwise moves a random free stone to the holder.
+The Classic bot removes a random free matching pair until none is left. Deal candidates and keep one inside the range.
 *(default)* After a capped number of candidates, use the closest one, which must still be solvable.
 
-A toggle below the level choice turns upside-down stones off for new games. It is on at first and is remembered.
-
-Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
+A switch on the start screen turns upside-down stones off for new games. It is on at first and is remembered.
 
 ## Screen and controls
 
-- Portrait and one-handed. The holder is at the top, the board below it.
+- Portrait and one-handed. In Shelf mode the holder is at the top, the board below it.
+  In Classic the board also uses the space of the holder. A strip at the top stays free only when a stone would otherwise reach the menu button.
 - The whole board always fits. The view never moves or zooms.
 - Desktop shows the same table centred and larger. There is no separate landscape design.
 - Touch and mouse behave the same. *(default)* A press becomes a peek once it moves about 8 px; otherwise it is a tap.
 - During play only the board, the holder and one small menu button are visible.
-- The menu shows statistics and *(default)* artwork and code credits.
+- The menu is one overlay with three pages. It opens on the statistics; two buttons there lead to "Theme" and to "Licences and credits".
+  One page shows at a time, and pages change with a swipe animation *(default: 300 ms)*. The two inner pages have a button "Back".
+  *(default)* "Theme" is offered only during a game, as the start screen already shows it.
+- All overlays are centred on the screen: the start screen's card, the menu on every page, and the result panel.
+- The statistics cover only the currently selected mode, named above the table: its six levels with their played and won games.
 
 | Moment | Shown |
 |---|---|
 | Opening the app with a running game | That game, exactly as it was left |
-| Opening the app without one | A plain choice of four levels, with the toggle for upside-down stones below |
+| Opening the app without one | The start screen |
 | Win | A simple panel with "New game" |
 | Loss | All stones fall off the screen, then a simple panel with "Try again" (same deal) and "New game" |
 
+## Start screen
+
+From top to bottom:
+
+1. Title.
+2. Six level buttons in two columns and three rows: Easy, Medium, Hard, Extreme, Large, Huge.
+3. A switch whose text changes between "Shelf mode" and "Classic mode".
+4. The switch "Upside-down stones".
+5. The theme controls, always shown.
+
+- Switches are aligned left. The switch itself never moves when its text changes.
+- Nothing scrolls, at phone size and on desktop.
+
+**The theme controls** are the same here and on the menu's "Theme" page. A change shows at once on the background or on the table:
+
+1. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
+   Each is centred together with its visible side, so the space around it is even. Each has an accessible name for screen readers. *(default)*
+2. The switch "Backface padding".
+
+- Nothing in it is greyed out, hidden or moved when upside-down stones are off.
+
+**Background of the start screen:**
+
+- About 20 stones at random positions, at most 3 layers high, looking as they do on the board.
+- Straight, not rotated; still; not tappable; never cut off by the screen edge.
+- Mostly around the edges, with the controls on top on solid surfaces. The stones have a slight Gaussian blur; the controls stay sharp.
+- It uses the chosen back and padding. A change in the theme updates the stones in place, without scattering them again.
+- With upside-down stones on, about a third show their back. With them off, all show faces. The mode changes nothing.
+- A new random scatter appears **every time** the start screen opens.
+
 ## Look and feel
 
-- Calm and traditional: classic faces on ivory stones with dimmed light blue backs, muted dark green table. One theme only.
+- Calm and traditional: ivory stones on a muted dark green table. The player chooses the back and its padding, nothing else.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
   A shadow only falls on lower layers and the table, never on stones of the same height.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
-- The back cover has the same padding on all sides and the same corner radius as the stone.
+- With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
+  Without it, the back fills the whole stone, also while it turns over.
 - Blocked stones are not dimmed.
-- Exactly five animations during play, 0.3 s each unless noted: glide to the holder, two matching stones clank together,
+- Shelf mode has exactly five animations during play, 0.3 s each unless noted: glide to the holder, two matching stones clank together,
   pair bounces apart and fades out, stone flips, peeked stone glides back. They run at the same speed in every browser.
   A pair plays them in order: upside-down stones flip where they lie, each stone from the board glides to a place
   one layer above an open slot (up and left, as on the board) and waits there for the other. A stone already in the holder rises by one layer
@@ -119,8 +200,8 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
   Its side shows while it turns (0.2 stone widths). It settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce and the fade share the same, gentler ease-out.
-  A released stone glides back in its own layer. These five never block the next tap.
-- A tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
+  A released stone glides back in its own layer. The animations never block the next tap.
+- In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
   A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast, in its own layer.
@@ -134,11 +215,59 @@ Every new game has a newly generated layout, at most 5 stones wide and 7 tall.
 - No particles, screen shake, sound or vibration.
 - English only, with very little text.
 
+### Classic: selection and pairs
+
+**Selected stone:** it lifts by half a layer and gets a thin warm outline, only around its face. An upside-down stone lifts first, then flips.
+It comes down again when it is deselected or has turned back. In Shelf mode a flipped stone is neither lifted nor outlined.
+
+**Removing a pair:**
+
+1. Upside-down stones that still need to flip lift and flip where they lie.
+2. Both stones rise to one layer above the highest layer now on the board. They start and arrive together, also from different layers. 0.2 s.
+   **Rule: rising is only straight up**, with no movement towards the partner. As everywhere on the board, one layer up is drawn as a small shift up and left.
+3. They rest there for 0.05 s.
+4. Only now, and only if they are too close for a visible clank, they move slightly apart. *(default: until the facing edges are 0.4 stone widths apart)*
+5. They speed up towards each other and clank at the midpoint between them. A longer way takes longer, but less than in proportion.
+6. Same clank, bounce and fade as in Shelf mode.
+
+**Which edges touch** is calculated for each pair:
+
+- Take the sideways distance in stone widths and the vertical distance in stone heights.
+- Sideways is larger or equal: the long edges touch, the stones are side by side at exactly the same height.
+- Vertical is larger: the short edges touch, the stones are exactly above each other.
+
+They never clank on top of each other. The animations never block the next tap.
+
+### Stone sets
+
+Every game uses the Traditional stones, also a running game saved with Riichi stones: it keeps its stones and only looks different.
+The Riichi set stays in the code but cannot be chosen for now; the user may bring it back later.
+
+- **Riichi stones:** the faces of FluffyStuff/riichi-mahjong-tiles.
+- **Traditional stones:** the faces of lietxia/mahjong_graphic. Styles are never mixed.
+- The white dragon is a blank stone in both. *(default)*
+
+### Backs
+
+Seven, in this order: plain light blue (the default), jade, bamboo, blue, red, ink, riichi.
+Backface padding is a switch, on by default. It works for all seven.
+
 ## Remembered on the device
 
-- The running game, saved after every move.
-- Whether new games have upside-down stones.
-- Games played and won, per level. *(default)* Every finished game counts, including a "Try again".
+- The running game, saved after every move, with the selected stone in Classic.
+- Mode, back, backface padding, and whether new games have upside-down stones.
+- Games played and won, per mode and level, not split by stone set. *(default)* Every finished game counts, including a "Try again".
+
+| | New players | Existing players |
+|---|---|---|
+| Mode | Classic | Shelf |
+| Back, padding | Plain light blue, on | Plain light blue, on |
+
+- An existing player is someone with any saved data of this game (`mahjong.game`, `mahjong.stats` or `mahjong.upsideDown`) and no saved mode.
+- This is decided once, at the first start, and saved immediately. Otherwise a new player who finishes a game would look like an existing one at the next start.
+- The mode belongs to the game: a running game and its "Try again" keep theirs. Back and padding are only looks.
+- A game saved before there were modes loads as Shelf mode, exactly as it was left, with its old stone count.
+- Statistics from before there were modes belong to Shelf mode and keep counting, although the levels are larger now.
 
 ## Hosting
 
@@ -148,4 +277,5 @@ at `https://kakaoninja.github.io/mahjong-mobile/`. Installable from the browser 
 ## Not in scope
 
 Undo, hints, shuffle, score, combos, timer, zoom, pan, dark mode, sound, vibration, translations,
-accounts, backend, analytics, layout picker, tile sets, settings other than the toggle for upside-down stones.
+accounts, backend, analytics, layout picker, cloths or table colours,
+a stone set or back per level, more than one full set of stones, settings other than those of the start screen.

@@ -1,14 +1,16 @@
 import { test } from 'vitest';
 import { generateDeal } from '../src/game/deal';
 import { checkDeal, TEST_TIMEOUT_MS } from './deal-checks';
+import { LEVELS } from '../src/game/types';
+import type { Mode, StoneSet } from '../src/game/types';
 
-const LEVELS = ['easy', 'medium', 'hard', 'extreme'] as const;
-const DEALS = 3;
-
+// Without upside-down stones: one deal per level, mode and stone set.
 for (const level of LEVELS) {
-  for (let i = 1; i <= DEALS; i++) {
-    test(`${level} deal ${i} without upside-down stones is generated and cleared by its solution`, () => {
-      checkDeal(generateDeal(level, false), level, false);
-    }, TEST_TIMEOUT_MS);
+  for (const mode of ['shelf', 'classic'] as Mode[]) {
+    for (const stoneSet of ['riichi', 'traditional'] as StoneSet[]) {
+      test(`${level} ${mode} ${stoneSet} without upside-down stones is cleared by its solution`, () => {
+        checkDeal(generateDeal(level, { mode, stoneSet, upsideDown: false }), level, mode, stoneSet, false);
+      }, TEST_TIMEOUT_MS);
+    }
   }
 }
