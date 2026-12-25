@@ -156,22 +156,23 @@ From top to bottom:
 1. Title.
 2. Six level buttons in two columns and three rows: Easy, Medium, Hard, Extreme, Large, Huge.
 3. A switch whose text changes between "Shelf mode" and "Classic mode".
-4. The switch "Upside-down stones".
-5. The theme controls, always shown.
+4. A switch whose text changes between "Traditional" and "Riichi", with 3 different random faces of the chosen set to its right, at its right end.
+   Its stones are bigger than the backs. The Traditional faces always include a flower or a season.
+   New faces appear every time the start screen opens. *(default)* The blank white dragon is never shown.
+   The set belongs to a game, so a running game keeps its stones.
+5. The switch "Upside-down stones".
+6. The theme controls, always shown.
 
 - While Shelf mode is chosen, the four empty slots of the holder show at the top of the screen. They are only a sign and cannot be tapped.
 - Switches are aligned left. The switch itself never moves when its text changes.
+- The mode and stone set switches look the same in both states, as neither is "off": their track keeps the off colour, and only the knob moves.
 - Nothing scrolls, at phone size and on desktop.
 
-**The theme controls** are the same here and on the menu's "Theme" page, except for the stone set, which is only here. A change shows at once on the background or on the table:
+**The theme controls** are the same here and on the menu's "Theme" page. A change shows at once on the background or on the table:
 
-1. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
+1. The switch "Backface padding".
+2. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
    Each is centred together with its visible side, so the space around it is even. Each has an accessible name for screen readers. *(default)*
-2. The switch "Backface padding".
-3. Only on the start screen, after a small gap: the stone sets, one row of 5 different random faces each, Traditional above Riichi.
-   Tapping a row selects its set; the chosen row is outlined. The Traditional row always has a flower or a season.
-   New faces appear every time the start screen opens. *(default)* The blank white dragon is never shown.
-   The set belongs to a game, so a running game keeps its stones.
 
 - Nothing in it is greyed out, hidden or moved when upside-down stones are off.
 

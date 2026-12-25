@@ -1,12 +1,8 @@
 import { faceUrls } from '../art/faces';
 import type { StoneSet } from '../game/types';
-import { createSwatch, radioKeys } from './theme';
+import { RATIO, createPiece, style } from '../view/stone';
 
-const SETS: readonly { id: StoneSet; label: string }[] = [
-  { id: 'traditional', label: 'Traditional stones' },
-  { id: 'riichi', label: 'Riichi stones' },
-];
-const SHOWN = 5;
+const SHOWN = 3;
 /** The white dragon is a blank stone in both sets, so it shows nothing of them. */
 const BLANK = 31;
 /** Flowers and seasons, from here to the end. Only the Traditional set has them. */
@@ -14,7 +10,7 @@ const FIRST_FLOWER = 34;
 
 export interface StoneSets {
   sync(stoneSet: StoneSet): void;
-  /** Shows new random faces. */
+  /** Shows new random faces of both sets. */
   shuffle(): void;
 }
 
@@ -35,38 +31,45 @@ function shuffled(list: readonly number[]): number[] {
   return out;
 }
 
-/** Wires the choice of the stone set: one row of stones per set. Only the start screen has it, as the set belongs to a game. */
-export function createStoneSets(group: HTMLElement, choose: (stoneSet: StoneSet) => void): StoneSets {
-  const rows = SETS.map(({ id, label }) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('role', 'radio');
-    button.setAttribute('aria-label', label);
-    button.addEventListener('click', () => choose(id));
-    group.append(button);
-    return { id, button };
-  });
-  radioKeys(group, rows, choose);
+/** Wires the choice of the stone set: a switch, with the stones of the chosen set at its right end. Only the start screen has it, as the set belongs to a game. */
+export function createStoneSets(row: HTMLElement, choose: (stoneSet: StoneSet) => void): StoneSets {
+  const box = row.querySelector<HTMLInputElement>('input')!;
+  const text = row.querySelector<HTMLElement>('.text')!;
+  const stones = row.querySelector<HTMLElement>('.stones')!;
+  /** The faces of each set since the last opening. */
+  let faces: Record<StoneSet, number[]> = { traditional: [], riichi: [] };
+  /** The set on the switch and in the row; none before the first sync. */
+  let shown: StoneSet | null = null;
+
+  box.addEventListener('change', () => choose(box.checked ? 'riichi' : 'traditional'));
+
+  /** Draws the stones of a set, with the faces it has since the last opening. */
+  function draw(set: StoneSet) {
+    stones.replaceChildren(
+      ...faces[set].map((face) => {
+        const cell = document.createElement('span');
+        cell.className = 'swatch';
+        const piece = createPiece(0, faceUrls[set][face], 'face');
+        style(piece, { width: 'var(--stone)', height: `calc(var(--stone) * ${RATIO})`, left: '0', top: '0' });
+        cell.append(piece.shadow, piece.el);
+        return cell;
+      }),
+    );
+  }
 
   return {
     sync(stoneSet) {
-      for (const { id, button } of rows) {
-        button.setAttribute('aria-checked', String(id === stoneSet));
-        button.tabIndex = id === stoneSet ? 0 : -1;
-      }
+      box.checked = stoneSet === 'riichi';
+      text.textContent = stoneSet === 'riichi' ? 'Riichi' : 'Traditional';
+      // Sync runs on every settings change: the stones are only drawn when the set changes.
+      if (stoneSet === shown) return;
+      shown = stoneSet;
+      draw(stoneSet);
     },
     shuffle() {
-      for (const { id, button } of rows) {
-        button.replaceChildren(
-          ...sample(id).map((face) => {
-            const cell = document.createElement('span');
-            cell.className = 'swatch';
-            const piece = createSwatch(faceUrls[id][face], 'face');
-            cell.append(piece.shadow, piece.el);
-            return cell;
-          }),
-        );
-      }
+      faces = { traditional: sample('traditional'), riichi: sample('riichi') };
+      // Before the first sync there is no set to draw yet; the sync draws the faces then.
+      if (shown !== null) draw(shown);
     },
   };
 }

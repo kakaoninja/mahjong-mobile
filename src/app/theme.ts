@@ -1,7 +1,7 @@
 import { BACKS, applyLook } from '../art/backs';
 import type { Look } from '../art/backs';
 import { E, RATIO, createPiece, style } from '../view/stone';
-import type { Piece, Side } from '../view/stone';
+import type { Piece } from '../view/stone';
 import type { Settings } from './storage';
 
 /** A swatch: the stone is 28 px wide, in a 38 x 44 px target. It is centred with its visible edge on the right and bottom (and the 1 px line round that). */
@@ -16,9 +16,9 @@ export interface Theme {
   sync(look: Look): void;
 }
 
-/** A small stone for a swatch, placed in its target. */
-export function createSwatch(faceUrl: string | null, side: Side): Piece {
-  const piece = createPiece(0, faceUrl, side);
+/** A small back stone for a swatch, placed in its target. */
+function createSwatch(): Piece {
+  const piece = createPiece(0, null, 'back');
   style(piece, {
     width: `${STONE_W}px`,
     height: `${RATIO * STONE_W}px`,
@@ -29,7 +29,7 @@ export function createSwatch(faceUrl: string | null, side: Side): Piece {
 }
 
 /** The arrow keys move the choice within a radio group, round its ends. */
-export function radioKeys<T>(group: HTMLElement, options: readonly { id: T; button: HTMLElement }[], choose: (id: T) => void): void {
+function radioKeys<T>(group: HTMLElement, options: readonly { id: T; button: HTMLElement }[], choose: (id: T) => void): void {
   group.addEventListener('keydown', (e) => {
     const step = STEP[e.key];
     const at = options.findIndex((o) => o.button === document.activeElement);
@@ -52,7 +52,7 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof Look>(k
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-label', label);
     button.dataset.backChoice = id;
-    const piece = createSwatch(null, 'back');
+    const piece = createSwatch();
     button.append(piece.shadow, piece.el);
     backs.append(button);
     button.addEventListener('click', () => change('back', id));
