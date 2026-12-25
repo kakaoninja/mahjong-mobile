@@ -21,7 +21,7 @@ export interface Start {
   sync(settings: Settings): void;
 }
 
-/** Wires the start screen in `choice`: the levels and the switches of the rules. */
+/** Wires the start screen in `choice`: the levels, the switches of the rules, and the stone set, which the menu does not have: it belongs to a game. */
 export function createStart(choice: HTMLElement, actions: StartActions): Start {
   const find = <T extends Element>(selector: string) => choice.querySelector<T>(selector)!;
   const box = (key: string) => find<HTMLInputElement>(`input[data-setting="${key}"]`);
@@ -30,6 +30,7 @@ export function createStart(choice: HTMLElement, actions: StartActions): Start {
   function sync(s: Settings) {
     box('mode').checked = s.mode === 'classic';
     box('upsideDown').checked = s.upsideDown;
+    box('stoneSet').checked = s.stoneSet === 'riichi';
     textOf('mode').textContent = s.mode === 'classic' ? 'Classic mode' : 'Shelf mode';
   }
 
@@ -38,6 +39,7 @@ export function createStart(choice: HTMLElement, actions: StartActions): Start {
   });
   box('mode').addEventListener('change', () => actions.change('mode', box('mode').checked ? 'classic' : 'shelf'));
   box('upsideDown').addEventListener('change', () => actions.change('upsideDown', box('upsideDown').checked));
+  box('stoneSet').addEventListener('change', () => actions.change('stoneSet', box('stoneSet').checked ? 'riichi' : 'traditional'));
 
   return { sync };
 }

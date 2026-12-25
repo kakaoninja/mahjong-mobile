@@ -124,6 +124,30 @@ a:focus-visible {
   gap: 4px;
 }
 
+/* Short screens: a tighter card, so it covers less of the holder. */
+@media (max-height: 760px) {
+  .choice-panel {
+    gap: 10px;
+    padding: 14px 20px;
+  }
+
+  .levels {
+    gap: 8px;
+  }
+
+  .levels button {
+    min-height: 44px;
+  }
+
+  .choice .options {
+    gap: 0;
+  }
+
+  .choice .theme {
+    gap: 6px;
+  }
+}
+
 /* The theme controls, on the start screen and in the menu. */
 .theme {
   display: grid;

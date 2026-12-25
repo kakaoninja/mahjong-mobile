@@ -229,25 +229,23 @@ describe('settings', () => {
     });
   });
 
-  test('a new player is decided and saved at once: mode and stone set', () => {
+  test('a new player is decided and saved at once', () => {
     const store = new MemoryStore();
     loadSettings(store);
     expect(store.getItem(MODE_KEY)).toBe('"classic"');
-    expect(store.getItem(STONE_SET_KEY)).toBe('"traditional"');
   });
 
   test.each([
     ['a saved game', GAME_KEY, JSON.stringify(game)],
     ['saved stats', STATS_KEY, JSON.stringify({ easy: { played: 1, won: 0 } })],
     ['the upside-down setting', UPSIDE_DOWN_KEY, 'true'],
-  ])('an existing player with %s gets Shelf with Riichi stones, saved at once', (_, key, value) => {
+  ])('an existing player with %s gets Shelf with Traditional stones, saved at once', (_, key, value) => {
     const store = new MemoryStore();
     store.setItem(key, value);
     const settings = loadSettings(store);
     expect(settings.mode).toBe('shelf');
-    expect(settings.stoneSet).toBe('riichi');
+    expect(settings.stoneSet).toBe('traditional');
     expect(store.getItem(MODE_KEY)).toBe('"shelf"');
-    expect(store.getItem(STONE_SET_KEY)).toBe('"riichi"');
   });
 
   test('an existing player keeps the saved upside-down setting', () => {
@@ -263,28 +261,29 @@ describe('settings', () => {
     expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional' });
   });
 
-  test('a saved mode is kept, and a missing stone set falls back to Riichi', () => {
+  test('a saved mode is kept, and a stone set saved by an older version is ignored: nobody chose it', () => {
     const store = new MemoryStore();
     store.setItem(MODE_KEY, '"classic"');
-    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'riichi' });
+    store.setItem('mahjong.stoneSet', '"riichi"');
+    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional' });
   });
 
-  test('an invalid saved stone set falls back to Riichi, an invalid back to plain, an invalid padding to on', () => {
+  test('an invalid saved stone set falls back to Traditional, an invalid back to plain, an invalid padding to on', () => {
     const store = new MemoryStore();
     store.setItem(MODE_KEY, '"classic"');
     store.setItem(STONE_SET_KEY, '"mahjong"');
     store.setItem(BACK_KEY, '"gold"');
     store.setItem(PADDING_KEY, '"no"');
-    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'riichi', back: 'plain', padding: true });
+    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional', back: 'plain', padding: true });
   });
 
-  test('a saved back and padding are used', () => {
+  test('a saved stone set, back and padding are used', () => {
     const store = new MemoryStore();
     store.setItem(MODE_KEY, '"shelf"');
-    store.setItem(STONE_SET_KEY, '"traditional"');
+    store.setItem(STONE_SET_KEY, '"riichi"');
     store.setItem(BACK_KEY, '"ink"');
     store.setItem(PADDING_KEY, 'false');
-    expect(loadSettings(store)).toMatchObject({ mode: 'shelf', stoneSet: 'traditional', back: 'ink', padding: false });
+    expect(loadSettings(store)).toMatchObject({ mode: 'shelf', stoneSet: 'riichi', back: 'ink', padding: false });
   });
 
   test('every setting round trips through saveSetting', () => {

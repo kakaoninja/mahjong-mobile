@@ -26,11 +26,9 @@ export function startApp(app: HTMLElement): void {
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.();
 
   // First, before anything is saved: loadSettings decides new or existing player and saves that choice.
-  // Every game uses the Traditional stones: the choice of a stone set is hidden for now, and what is saved of it is ignored.
-  const settings: Settings = { ...loadSettings(store), stoneSet: 'traditional' };
+  const settings: Settings = loadSettings(store);
   applyLook(app, settings);
   let game: GameState | null = loadGame(store);
-  if (game) game = { ...game, deal: { ...game.deal, stoneSet: 'traditional' } };
 
   function change<K extends keyof Settings>(key: K, value: Settings[K]) {
     settings[key] = value;

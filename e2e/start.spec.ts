@@ -6,6 +6,7 @@ const card = (page: Page) => page.locator('.choice');
 const back = (page: Page, name: string) => card(page).getByRole('radio', { name, exact: true });
 const paddingSwitch = (page: Page) => card(page).getByRole('switch', { name: 'Backface padding' });
 const modeSwitch = (page: Page) => page.locator('.switch', { hasText: /Shelf mode|Classic mode/ });
+const riichiSwitch = (page: Page) => page.locator('.switch', { hasText: 'Riichi stones' });
 const upsideSwitch = (page: Page) => page.locator('.switch', { hasText: 'Upside-down stones' });
 const menu = (page: Page) => page.locator('dialog.menu');
 const menuPage = (page: Page, name: 'main' | 'theme' | 'credits') => menu(page).locator(`[data-page="${name}"]`);
@@ -16,7 +17,6 @@ async function existingPlayer(page: Page, stats: object) {
   await open(page);
   await page.evaluate((stats) => {
     localStorage.removeItem('mahjong.mode');
-    localStorage.removeItem('mahjong.stoneSet');
     localStorage.setItem('mahjong.stats', JSON.stringify(stats));
   }, stats);
   await page.reload();
@@ -81,7 +81,7 @@ test.describe('start screen', () => {
   });
 
   test('the holder shows at the top only in Shelf mode, centred, clear of the menu button', async ({ page }) => {
-    for (const height of [640, 844]) {
+    for (const height of [640, 700, 760, 761, 844]) {
       await page.setViewportSize({ width: 360, height });
       await page.goto('./');
       await page.evaluate(() => localStorage.clear());
@@ -318,6 +318,37 @@ test.describe('backs', () => {
     expect(await readGame(page)).toEqual(before);
     await page.keyboard.press('Escape');
     await expect(menu(page)).toBeHidden();
+  });
+});
+
+test.describe('stone set', () => {
+  /** The face files shown in the scatter are all of one set. */
+  const riichiFaces = (page: Page) =>
+    page.$$eval('.scatter .stone img', (els) => els.filter((el) => /\/(Man|Pin|Sou|Ton|Nan|Shaa|Pei|Haku|Hatsu|Chun)[^/]*\.svg$/.test((el as HTMLImageElement).src)).length);
+
+  test('Riichi stones change the background at once, are remembered, and are dealt in the next game', async ({ page }) => {
+    await open(page);
+    const input = riichiSwitch(page).getByRole('switch');
+    await expect(input).not.toBeChecked();
+    expect(await riichiFaces(page)).toBe(0);
+    const before = await scatterBoxes(page);
+    await riichiSwitch(page).click();
+    expect(await riichiFaces(page)).toBe(before.length);
+    expect(await scatterBoxes(page)).toEqual(before);
+    await page.reload();
+    await expect(input).toBeChecked();
+    await page.getByRole('button', { name: 'Extreme', exact: true }).click();
+    await expect(liveStones(page)).toHaveCount(136);
+    expect((await readGame(page))?.deal.stoneSet).toBe('riichi');
+  });
+
+  test('the menu of a running game does not offer it', async ({ page }) => {
+    await open(page, winning());
+    await openMenu(page);
+    await menuTheme(page).click();
+    await expectOnlyPage(page, 'theme');
+    await expect(menuPage(page, 'theme').getByRole('switch')).toHaveCount(1);
+    await expect(riichiSwitch(page)).toBeHidden();
   });
 });
 

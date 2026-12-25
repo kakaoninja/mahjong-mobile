@@ -163,11 +163,12 @@ From top to bottom:
 - Switches are aligned left. The switch itself never moves when its text changes.
 - Nothing scrolls, at phone size and on desktop.
 
-**The theme controls** are the same here and on the menu's "Theme" page. A change shows at once on the background or on the table:
+**The theme controls** are the same here and on the menu's "Theme" page, except for the stone set, which is only here. A change shows at once on the background or on the table:
 
 1. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
    Each is centred together with its visible side, so the space around it is even. Each has an accessible name for screen readers. *(default)*
 2. The switch "Backface padding".
+3. Only on the start screen: the switch "Riichi stones", off at first. It belongs to a game, so a running game keeps its stones.
 
 - Nothing in it is greyed out, hidden or moved when upside-down stones are off.
 
@@ -176,13 +177,13 @@ From top to bottom:
 - About 20 stones at random positions, at most 3 layers high, looking as they do on the board.
 - Straight, not rotated; still; not tappable; never cut off by the screen edge.
 - Random over the whole board area of the chosen mode, also behind the controls, which lie on top on solid surfaces (Shelf: below the holder; Classic: the whole height). The stones have a slight Gaussian blur; the controls stay sharp.
-- It uses the chosen back and padding. A change in the theme updates the stones in place, without scattering them again.
+- It uses the chosen back, padding and stone set. A change in the theme updates the stones in place, without scattering them again.
 - With upside-down stones on, about a third show their back. With them off, all show faces. The mode only changes the area they lie in.
 - A new random scatter appears **every time** the start screen opens and every time the mode is switched.
 
 ## Look and feel
 
-- Calm and traditional: ivory stones on a muted dark green table. The player chooses the back and its padding, nothing else.
+- Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back and its padding, nothing else.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
   A shadow only falls on lower layers and the table, never on stones of the same height.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
@@ -243,8 +244,8 @@ They never clank on top of each other. The animations never block the next tap.
 
 ### Stone sets
 
-Every game uses the Traditional stones, also a running game saved with Riichi stones: it keeps its stones and only looks different.
-The Riichi set stays in the code but cannot be chosen for now; the user may bring it back later.
+A new game uses the set chosen on the start screen: Traditional, or Riichi with the switch "Riichi stones".
+A running game and its "Try again" keep their set.
 
 - **Riichi stones:** the faces of FluffyStuff/riichi-mahjong-tiles.
 - **Traditional stones:** the faces of lietxia/mahjong_graphic. Styles are never mixed.
@@ -258,17 +259,18 @@ Backface padding is a switch, on by default. It works for all seven.
 ## Remembered on the device
 
 - The running game, saved after every move, with the selected stone in Classic.
-- Mode, back, backface padding, and whether new games have upside-down stones.
+- Mode, stone set, back, backface padding, and whether new games have upside-down stones.
 - Games played and won, per mode and level, not split by stone set. *(default)* Every finished game counts, including a "Try again". A game left with "Back to main menu" does not count.
 
 | | New players | Existing players |
 |---|---|---|
 | Mode | Classic | Shelf |
+| Stone set | Traditional | Traditional |
 | Back, padding | Plain light blue, on | Plain light blue, on |
 
 - An existing player is someone with any saved data of this game (`mahjong.game`, `mahjong.stats` or `mahjong.upsideDown`) and no saved mode.
 - This is decided once, at the first start, and saved immediately. Otherwise a new player who finishes a game would look like an existing one at the next start.
-- The mode belongs to the game: a running game and its "Try again" keep theirs. Back and padding are only looks.
+- The mode and the stone set belong to the game: a running game and its "Try again" keep theirs. Back and padding are only looks.
 - A game saved before there were modes loads as Shelf mode, exactly as it was left, with its old stone count.
 - Statistics from before there were modes belong to Shelf mode and keep counting, although the levels are larger now.
 
