@@ -218,7 +218,7 @@ From top to bottom:
 
 ### Classic: selection and pairs
 
-**Selected stone:** it lifts by half a layer and gets a thin warm outline, only around its face. An upside-down stone lifts first, then flips.
+**Selected stone:** it lifts by half a layer and gets a 3px warm outline around its face, inside its edge; its side has the same colour, dimmed. It is drawn over the side edges of the stones one layer up, but not over the stones right of and below it in its own layer. Once it is matched, the pair is drawn over those too. An upside-down stone lifts first, then flips.
 It comes down again when it is deselected or has turned back. In Shelf mode a flipped stone is neither lifted nor outlined.
 
 **Removing a pair:**

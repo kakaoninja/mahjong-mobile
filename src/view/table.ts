@@ -59,8 +59,8 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
-/** Classic: a lifted stone is drawn above the stones of its own layer that it covers. */
-const LIFT_Z = 500;
+/** Classic: a lifted stone is drawn one layer higher, so that the side edges of the stones up there do not cover it. See liftedClip for its own layer. */
+const LIFT_Z = 1000;
 /** Classic: a removed pair rises to one layer above the board in this time. */
 const RISE_MS = 200;
 /** Classic: two stones closer than this (edge to edge, in stone widths) move apart first, in APART_MS. */
@@ -346,6 +346,32 @@ export function createTable(
   }
 
   /**
+   * Classic: a lifted stone is drawn a layer higher, but it is only half a layer up: the stones right of and below it in its own layer
+   * still hide its side edge. This clip cuts their faces out of it.
+   */
+  function liftedClip(state: GameState, g: Geo, stone: number): string {
+    const sp = spotOf(state, stone)!;
+    const at = pixel(g, sp, true);
+    const [w, h, r] = [g.w, RATIO * g.w, RADIUS * g.w];
+    let path = `M${-w} ${-h}H${3 * w}V${3 * h}H${-w}Z`;
+    state.deal.positions.forEach((_, s) => {
+      const o = spotOf(state, s);
+      if (!o || o.place !== 'board' || o.z !== sp.z || zOf(o) <= zOf(sp) || Math.abs(o.x - sp.x) > 2 || Math.abs(o.y - sp.y) > 2) return;
+      const { left, top } = pixel(g, o);
+      const arc = (x: number, y: number) => `a${r} ${r} 0 0 1 ${x} ${y}`;
+      path += `M${left - at.left + r} ${top - at.top}h${w - 2 * r}${arc(r, r)}v${h - 2 * r}${arc(-r, r)}h${2 * r - w}${arc(-r, -r)}v${2 * r - h}${arc(r, -r)}Z`;
+    });
+    return `path(evenodd, "${path}")`;
+  }
+
+  /** Puts a stone that is not peeked into its place in the drawing order. */
+  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+    const lifted = selectedOf(state) === stone;
+    layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
+    p.el.style.clipPath = lifted ? liftedClip(state, g, stone) : '';
+  }
+
+  /**
    * A paired stone plays its steps (see Step). It starts at `startMs`, after any flip, and reaches its raised place at `arrival`,
    * touches its partner at `contact`, then bounces off while fading out. Its shadow hands over to the raised one between the two.
    * A stone that already lies in the holder just rises during the glide of its partner.
@@ -354,6 +380,7 @@ export function createTable(
   function leave(p: Piece, before: Spot, z: number, steps: Step[], startMs: number, arrival: number, contact: number) {
     delete p.el.dataset.place;
     delete p.el.dataset.selected;
+    p.el.style.clipPath = '';
     p.el.classList.add('fading');
     fading.add(p);
     layer(p, z, shadowOf(before));
@@ -371,8 +398,9 @@ export function createTable(
     p.el.animate([{ opacity: 1 }, ...end], options);
     p.shadow.animate([{ opacity: 1 }, { offset: at(startMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
     high.animate([{ opacity: 0 }, { offset: at(startMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
-    // While it flips, the stone stays in its own layer.
-    if (startMs > 0) p.el.animate([{ zIndex: String(zOf(before)) }, { zIndex: String(zOf(before)) }], { duration: startMs });
+    // During a flip, the pair stays in its own layer; in Classic it is lifted already.
+    const flipZ = String(zOf(before) + (shown!.deal.mode === 'classic' ? LIFT_Z : 0));
+    if (startMs > 0) p.el.animate([{ zIndex: flipZ }, { zIndex: flipZ }], { duration: startMs });
     high.animate(way, options);
     animate(p, way, way, options).onfinish = () => {
       drop(p);
@@ -393,17 +421,18 @@ export function createTable(
     peek = { stone, piece, left, top };
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
+    piece.el.style.clipPath = '';
   }
 
-  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again (lifted, if it is selected); otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
     peek = null;
     if (!glide) return;
     const sp = shown && spotOf(shown, p.stone);
-    if (sp) layer(p.piece, zOf(sp) + (selectedOf(shown!) === p.stone ? LIFT_Z : 0), shadowOf(sp));
-    const held = (z: number): Keyframe[] => [{ zIndex: String(z) }, { zIndex: String(z) }];
+    if (sp) settle(p.piece, shown!, measure(shown!.deal), p.stone, sp);
+    const held = (z: number): Keyframe[] => [{ zIndex: String(z), clipPath: 'none' }, { zIndex: String(z), clipPath: 'none' }];
     animate(p.piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
     style(p.piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(p.left, p.top) });
   }
@@ -588,7 +617,7 @@ export function createTable(
       if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
       if (classic && animated) moveMs = Math.max(moveMs, turned ? FLIP_MS + LIFT_MS : lifting ? LIFT_MS : 0);
       if (peek?.stone === s) return;
-      layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
+      settle(p, next, g, s, sp);
       if (lifted) p.el.dataset.selected = '';
       else delete p.el.dataset.selected;
       const { left, top } = pixel(g, sp, lifted);

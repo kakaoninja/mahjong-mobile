@@ -148,11 +148,19 @@
   visibility: hidden;
 }
 
-/* Classic: the selected stone's outline runs round its face only, inside its edge, so the side edge stays bare. */
-.stone[data-selected] .body {
-  --ring: max(1.5px, calc(var(--stone) * 0.015));
-  outline: var(--ring) solid #d9a441;
-  outline-offset: calc(var(--ring) * -1);
+/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed as the ivory's side is. */
+.stone[data-selected] {
+  --side: #b47f22;
+}
+
+.stone[data-selected] .body::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 3px solid #f2b63c;
+  border-radius: var(--radius);
+  pointer-events: none;
 }
 
 .fading {

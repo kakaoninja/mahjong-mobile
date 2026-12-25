@@ -287,6 +287,30 @@ const RISE_MS = 200;
 const K = 0.09;
 
 test.describe('pair animation', () => {
+  test('a selected stone is over the layer above, but cut where its own layer hides it; a matched pair is whole and over its layer from the tap on', async ({ page }) => {
+    await open(page, withPositions(classic({ faces: [5, 6, 5, 7], upsideDown: [2] }), [[0, 0, 0], [0, 2, 0], [0, 0, 4], [0, 2, 4]]));
+    const clip = (s: number) => stone(page, s).evaluate((el) => getComputedStyle(el).clipPath);
+    const z = (s: number) => stone(page, s).evaluate((el) => Number(getComputedStyle(el).zIndex));
+    await tap(stone(page, 0));
+    await selected(page, 0);
+    expect(await z(0)).toBe(1000);
+    expect(await clip(0)).toContain('path');
+    expect(await clip(1)).toBe('none');
+    await tap(stone(page, 2));
+    // At 0 ms the flip has not begun; at 150 ms it runs; at 350 ms the pair rises.
+    const over = await page.evaluate(() => {
+      const zs = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map((el) => Number(getComputedStyle(el).zIndex));
+      const all = document.getAnimations();
+      all.forEach((a) => a.pause());
+      return [0, 150, 350].map((ms) => {
+        all.forEach((a) => (a.currentTime = ms));
+        const whole = [...document.querySelectorAll('.stone.fading')].every((el) => getComputedStyle(el).clipPath === 'none');
+        return whole && Math.min(...zs('.stone.fading')) > Math.max(...zs('.stone[data-place]'));
+      });
+    });
+    expect(over).toEqual([true, true, true]);
+  });
+
   test('a pair rises straight up-left by the same amount per layer, and both arrive together', async ({ page }) => {
     // Stone 0 on the bottom layer, stone 1 one layer up and two stones to the right: the pair rises to layer 2.
     await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [1, 4, 0]]));
