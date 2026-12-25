@@ -22,8 +22,8 @@ Read `DESIGN.md` for the rules; this file only covers what is open.
 - Pairing a face-up stone with the holder leaves an unrelated flipped stone open. The action table does not say; this was the agent's reading.
 - `Haku` is a blank stone in the chosen artwork, and was kept that way.
 - On wide, low windows the height limits the stone size: about 66 px wide at 1280x800, against about 70 px at 390x844.
-- A new version waits until the app is fully closed, so an update never reloads a running game. That it takes over
-  at the next start is not tested.
+- The app looks for a new version when it is opened or comes back into view. A new version takes over at once and
+  reloads the page; the running game is restored from its save. Copies from before this change need opening twice.
 - The user wants haiku subagents for implementation, and questions instead of repeated workarounds when something is truly blocked.
 
 ## Live check script

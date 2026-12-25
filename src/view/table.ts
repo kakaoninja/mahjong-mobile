@@ -47,6 +47,8 @@ const HOLD_MS = 50;
 const CLANK_EASE = 'cubic-bezier(0.55, 0, 1, 0.45)';
 /** After the clank, the way apart and the fade share one gentle ease-out. With EASE the stones would jump apart and be gone at once. */
 const BOUNCE_EASE = 'ease-out';
+/** A stone turns over faster than the other animations. */
+const FLIP_MS = 200;
 /** A pair always moves together at the same speed, so the time follows from the distance: MS from the first to the last slot, less for nearer slots. */
 const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * PITCH - 1);
 /** Gap between the two stones after the clank, in stone widths. */
@@ -223,7 +225,7 @@ function flip(p: Piece, delay = 0) {
 
   const end = p.el.dataset.side === 'back' ? 180 : 0;
   // Both ends are held: before a delay the starting side shows, and the final side stays until the solid is removed.
-  const timing: KeyframeAnimationOptions = { duration: MS, easing: FLIP_EASE, delay, fill: 'both' };
+  const timing: KeyframeAnimationOptions = { duration: FLIP_MS, easing: FLIP_EASE, delay, fill: 'both' };
   turn.animate([{ transform: `rotateY(${end - 180}deg)` }, { transform: `rotateY(${end}deg)` }], timing).onfinish = () => solid.remove();
   const angles = Array.from({ length: 19 }, (_, i) => (i * Math.PI) / 18);
   // Lying, the stone shows its usual edge.
@@ -430,7 +432,7 @@ export function createTable(
     const crossMid = (across(a) + across(b)) / 2;
     const clankMs = MS * Math.sqrt(Math.max(gap, APART_GAP) / CLANK_REF_GAP);
 
-    const start = flipping ? LIFT_MS + MS : 0;
+    const start = flipping ? LIFT_MS + FLIP_MS : 0;
     const arrival = start + RISE_MS;
     const meetFrom = arrival + HOLD_MS;
     const approachFrom = meetFrom + (apart ? APART_MS : 0);
@@ -475,7 +477,7 @@ export function createTable(
       for (const s of holderPair) slotOf.set(s, prev.holder.includes(s) ? prev.holder.indexOf(s) : free++);
     }
     const mid = holderPair && prev ? (slotOf.get(holderPair[0])! + slotOf.get(holderPair[1])!) / 2 : 0;
-    const flipMs = holderPair && holderPair.some((s) => els.get(s)?.el.dataset.side === 'back') ? MS : 0;
+    const flipMs = holderPair && holderPair.some((s) => els.get(s)?.el.dataset.side === 'back') ? FLIP_MS : 0;
     const meetMs = holderPair && prev ? meetTime(Math.abs(slotOf.get(holderPair[0])! - slotOf.get(holderPair[1])!)) : 0;
     // The pair clanks one layer above the holder: up and left, as on the board.
     const raised = (slot: number) => {
@@ -552,7 +554,7 @@ export function createTable(
       const lifted = sel === s;
       const lifting = lifted !== (wasSel === s);
       if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
-      if (classic && animated) moveMs = Math.max(moveMs, turned ? MS + LIFT_MS : lifting ? LIFT_MS : 0);
+      if (classic && animated) moveMs = Math.max(moveMs, turned ? FLIP_MS + LIFT_MS : lifting ? LIFT_MS : 0);
       if (peek?.stone === s) return;
       layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
       if (lifted) p.el.dataset.selected = '';
@@ -573,7 +575,7 @@ export function createTable(
           timing = onItsWay ? `${pairMs + MS}ms ${IN_OUT_EASE}` : `${MS}ms ${EASE} ${pairMs}ms`;
         }
       }
-      if (classic && animated && lifting) timing = lifted ? `${LIFT_MS}ms ${EASE}` : `${LIFT_MS}ms ${EASE} ${turned ? MS : 0}ms`;
+      if (classic && animated && lifting) timing = lifted ? `${LIFT_MS}ms ${EASE}` : `${LIFT_MS}ms ${EASE} ${turned ? FLIP_MS : 0}ms`;
       style(p, {
         transition: animated && !fresh ? `transform ${timing}` : 'none',
         transform: translate(left, top),
