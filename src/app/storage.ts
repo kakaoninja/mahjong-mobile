@@ -7,7 +7,8 @@ export const GAME_KEY = 'mahjong.game';
 export const STATS_KEY = 'mahjong.stats';
 export const UPSIDE_DOWN_KEY = 'mahjong.upsideDown';
 export const MODE_KEY = 'mahjong.mode';
-export const STONE_SET_KEY = 'mahjong.stoneSet';
+/** Not 'mahjong.stoneSet': older versions saved a value there that the player never chose. */
+export const STONE_SET_KEY = 'mahjong.stones';
 export const BACK_KEY = 'mahjong.back';
 export const PADDING_KEY = 'mahjong.padding';
 
@@ -92,30 +93,25 @@ function isExistingPlayer(kv: KeyValue): boolean {
 }
 
 /**
- * The settings. A player without a saved mode is decided here, once: existing players get Shelf with Riichi stones,
- * new players Classic with Traditional stones. That choice is saved at once, so it is never made again.
+ * The settings. A player without a saved mode is decided here, once: existing players get Shelf,
+ * new players Classic. That choice is saved at once, so it is never made again.
  */
 export function loadSettings(kv: KeyValue): Settings {
   const savedMode = readJson(kv, MODE_KEY);
   const savedStoneSet = readJson(kv, STONE_SET_KEY);
   let mode: Mode;
-  let stoneSet: StoneSet;
   if (oneOf(MODES, savedMode)) {
     mode = savedMode;
-    stoneSet = oneOf(STONE_SETS, savedStoneSet) ? savedStoneSet : 'riichi';
   } else {
-    const existing = isExistingPlayer(kv);
-    mode = existing ? 'shelf' : 'classic';
-    stoneSet = existing ? 'riichi' : 'traditional';
+    mode = isExistingPlayer(kv) ? 'shelf' : 'classic';
     saveSetting(kv, 'mode', mode);
-    saveSetting(kv, 'stoneSet', stoneSet);
   }
   const upsideDown = readJson(kv, UPSIDE_DOWN_KEY);
   const back = readJson(kv, BACK_KEY);
   const padding = readJson(kv, PADDING_KEY);
   return {
     mode,
-    stoneSet,
+    stoneSet: oneOf(STONE_SETS, savedStoneSet) ? savedStoneSet : 'traditional',
     upsideDown: typeof upsideDown === 'boolean' ? upsideDown : true,
     back: oneOf(BACK_IDS, back) ? back : 'plain',
     padding: typeof padding === 'boolean' ? padding : true,
