@@ -13,19 +13,40 @@
     <div id="app">
       <div class="table-host" hidden></div>
 
+      <div class="scatter" aria-hidden="true" hidden></div>
+
       <main class="choice" hidden>
-        <h1>Mahjong</h1>
-        <div class="levels">
-          <button type="button" data-level="easy">Easy</button>
-          <button type="button" data-level="medium">Medium</button>
-          <button type="button" data-level="hard">Hard</button>
-          <button type="button" data-level="extreme">Extreme</button>
+        <div class="choice-panel">
+          <h1>Mahjong</h1>
+          <div class="levels">
+            <button type="button" data-level="easy">Easy</button>
+            <button type="button" data-level="medium">Medium</button>
+            <button type="button" data-level="hard">Hard</button>
+            <button type="button" data-level="extreme">Extreme</button>
+            <button type="button" data-level="large">Large</button>
+            <button type="button" data-level="huge">Huge</button>
+          </div>
+          <div class="options">
+            <label class="switch">
+              <input type="checkbox" role="switch" data-setting="mode" />
+              <span class="track" aria-hidden="true"></span>
+              <span class="text">Shelf mode</span>
+            </label>
+            <label class="switch">
+              <input type="checkbox" role="switch" data-setting="upsideDown" />
+              <span class="track" aria-hidden="true"></span>
+              <span class="text">Upside-down stones</span>
+            </label>
+          </div>
+          <div class="theme">
+            <div class="backs" role="radiogroup" aria-label="Back"></div>
+            <label class="switch">
+              <input type="checkbox" role="switch" data-setting="padding" />
+              <span class="track" aria-hidden="true"></span>
+              <span class="text">Backface padding</span>
+            </label>
+          </div>
         </div>
-        <label class="switch">
-          <input type="checkbox" role="switch" />
-          <span class="track" aria-hidden="true"></span>
-          <span>Upside-down stones</span>
-        </label>
       </main>
 
       <div class="result" hidden>
@@ -44,21 +65,45 @@
         </svg>
       </button>
 
-      <dialog class="menu" aria-labelledby="menu-title">
-        <div class="menu-body">
-          <h2 id="menu-title">Statistics</h2>
-          <table class="stats">
-            <thead>
-              <tr><th scope="col">Level</th><th scope="col">Played</th><th scope="col">Won</th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-          <h2>Artwork and code</h2>
-          <ul class="credits"></ul>
-          <p class="licences"></p>
-          <div class="menu-actions">
-            <button type="button" data-close>Close</button>
-          </div>
+      <dialog class="menu" aria-labelledby="menu-main">
+        <div class="pages">
+          <section class="page" data-page="main">
+            <h2 id="menu-main">Statistics</h2>
+            <p class="mode-name"></p>
+            <table class="stats">
+              <thead>
+                <tr><th scope="col">Level</th><th scope="col">Played</th><th scope="col">Won</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="menu-actions">
+              <button type="button" class="secondary" data-open="theme">Theme</button>
+              <button type="button" class="secondary" data-open="credits">Licences and credits</button>
+              <button type="button" data-close>Close</button>
+            </div>
+          </section>
+          <section class="page" data-page="theme">
+            <h2 id="menu-theme">Theme</h2>
+            <div class="theme">
+              <div class="backs" role="radiogroup" aria-label="Back"></div>
+              <label class="switch">
+                <input type="checkbox" role="switch" data-setting="padding" />
+                <span class="track" aria-hidden="true"></span>
+                <span class="text">Backface padding</span>
+              </label>
+            </div>
+            <div class="menu-actions">
+              <button type="button" data-open="main">Back</button>
+            </div>
+          </section>
+          <section class="page" data-page="credits">
+            <h2 id="menu-credits">Licences and credits</h2>
+            <ul class="credits"></ul>
+            <p class="licences"></p>
+            <div class="menu-actions">
+              <button type="button" data-open="main">Back</button>
+            </div>
+          </section>
         </div>
       </dialog>
     </div>

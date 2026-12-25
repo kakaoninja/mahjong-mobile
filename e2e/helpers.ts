@@ -1,8 +1,13 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import type { GameState, Level } from '../src/game/types';
+import type { Count, Stats } from '../src/app/storage';
+import { LEVELS, type GameState, type Level, type Mode, type StoneSet } from '../src/game/types';
 
 export const GAME_KEY = 'mahjong.game';
 export const STATS_KEY = 'mahjong.stats';
+/** Shelf mode. Tests that start a game by a level button and need the holder choose it first. */
+export const SHELF_SETTINGS = { 'mahjong.mode': '"shelf"' } as const;
+/** The stones of the board. The start screen has stones too (its back swatches), so tests query the table only. */
+export const TABLE_STONES = '.table-host .stone';
 /** A tap this soon after the last one that was passed on is ignored by the table. */
 export const TAP_GAP_MS = 150;
 
@@ -44,6 +49,12 @@ export interface Seed {
   spread?: boolean;
   /** Indices of upside-down stones that were flipped before (seen). The flipped stone always counts as seen. */
   seen?: number[];
+  /** Default 'shelf'. */
+  mode?: Mode;
+  /** Default 'traditional'. */
+  stoneSet?: StoneSet;
+  /** Classic: the face-up stone that is selected, or null. */
+  selected?: number | null;
 }
 
 /** A hand-made running game: board stones in one row, holder stones parked out of the way. */
@@ -55,29 +66,51 @@ export function seedGame(seed: Seed): GameState {
   const upsideDown = seed.faces.map((_, i) => (seed.upsideDown ?? []).includes(i));
   const flipped = seed.flipped ?? null;
   return {
-    deal: { level: seed.level ?? 'easy', positions, faces: seed.faces, upsideDown, solution: [] },
+    deal: {
+      level: seed.level ?? 'easy',
+      mode: seed.mode ?? 'shelf',
+      stoneSet: seed.stoneSet ?? 'traditional',
+      positions,
+      faces: seed.faces,
+      upsideDown,
+      solution: [],
+    },
     gone: seed.faces.map((_, i) => holder.includes(i)),
     holder,
     flipped,
+    selected: seed.selected ?? null,
     seen: seed.faces.map((_, i) => (seed.seen ?? []).includes(i) || i === flipped),
     previous: null,
     status: 'playing',
   };
 }
 
-/** Opens the app. With a game, it is saved first and the app reloads, so it starts from that game. */
-export async function open(page: Page, game?: GameState, stats?: object) {
+/**
+ * Opens the app. With a game, it is saved first and the app reloads, so it starts from that game.
+ * `settings` are saved before the app starts, as raw values: a fresh browser is a new player (Classic, Traditional).
+ */
+export async function open(page: Page, game?: GameState, stats?: object, settings: Readonly<Record<string, string>> = {}) {
   await page.goto('./');
-  if (game || stats) {
+  if (game || stats || Object.keys(settings).length > 0) {
     await page.evaluate(
-      ([gameKey, gameJson, statsKey, statsJson]) => {
+      ([gameKey, gameJson, statsKey, statsJson, settings]) => {
         if (gameJson) localStorage.setItem(gameKey, gameJson);
         if (statsJson) localStorage.setItem(statsKey, statsJson);
+        for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
       },
-      [GAME_KEY, game ? JSON.stringify(game) : '', STATS_KEY, stats ? JSON.stringify(stats) : ''] as const,
+      [GAME_KEY, game ? JSON.stringify(game) : '', STATS_KEY, stats ? JSON.stringify(stats) : '', settings] as const,
     );
     await page.reload();
   }
+}
+
+/** Opens the app as an existing player: Shelf mode. */
+export const openShelf = (page: Page, game?: GameState, stats?: object) => open(page, game, stats, SHELF_SETTINGS);
+
+/** Stored statistics with every level of one mode counted; levels not given are zero. The Classic block is always zero here. */
+export function statsWith(shelf: Partial<Record<Level, Count>> = {}) {
+  const zero = () => Object.fromEntries(LEVELS.map((level) => [level, { played: 0, won: 0 }])) as Record<Level, Count>;
+  return { ...zero(), ...shelf, classic: zero() } as Stats['shelf'] & { classic: Record<Level, Count> };
 }
 
 export const readGame = (page: Page) =>
@@ -88,8 +121,8 @@ export const readStats = (page: Page) =>
 
 /** A live stone: on the board or in the holder, not fading out. */
 export const stone = (page: Page, s: number) => page.locator(`.stone[data-stone="${s}"][data-place]`);
-export const liveStones = (page: Page) => page.locator('.stone[data-place]');
-export const holderStones = (page: Page) => page.locator('.stone[data-place="holder"]');
+export const liveStones = (page: Page) => page.locator('.table-host .stone[data-place]');
+export const holderStones = (page: Page) => page.locator('.table-host .stone[data-place="holder"]');
 
 /** Waits until the last tap is more than TAP_GAP_MS old, so that the next tap may move a stone to the holder. */
 export async function waitTapGap(page: Page) {
@@ -103,7 +136,7 @@ export async function waitTapGap(page: Page) {
 export const glideMs = (page: Page, s: number, slot: number, paired = false) =>
   page.evaluate(
     ([s, slot, paired]) => {
-      const from = document.querySelector(`.stone[data-stone="${s}"][data-place]`)!.getBoundingClientRect();
+      const from = document.querySelector(`.table-host .stone[data-stone="${s}"][data-place]`)!.getBoundingClientRect();
       const to = document.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
       const edge = (paired ? 0.18 : 0.09) * from.width;
       return 120 * Math.sqrt(Math.hypot(to.x - edge - from.x, to.y - edge - from.y) / from.width);
@@ -114,7 +147,7 @@ export const glideMs = (page: Page, s: number, slot: number, paired = false) =>
 /** Waits until every stone of a new game has landed. The table ignores input until then. */
 export async function waitLanded(page: Page) {
   await page.waitForFunction(() => {
-    const stones = [...document.querySelectorAll('.stone')];
+    const stones = [...document.querySelectorAll('.table-host .stone')];
     return stones.length > 0 && stones.every((el) => el.getAnimations().length === 0);
   });
 }
@@ -184,7 +217,7 @@ export async function drag(page: Page, from: { x: number; y: number }, dx: numbe
 
 /** Shape of every live stone: place, side, transform and face. Compare two of these to see if a board is the same. */
 export const snapshot = (page: Page) =>
-  page.$$eval('.stone[data-place]', (els) =>
+  page.$$eval('.table-host .stone[data-place]', (els) =>
     els
       .map((el) => ({
         stone: Number((el as HTMLElement).dataset.stone),

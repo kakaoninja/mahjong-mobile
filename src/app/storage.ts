@@ -1,8 +1,15 @@
-import type { Deal, GameState, Level } from '../game/types';
+import { BACKS } from '../art/backs';
+import type { Back } from '../art/backs';
+import { LEVELS } from '../game/types';
+import type { Deal, GameState, Level, Mode, StoneSet } from '../game/types';
 
 export const GAME_KEY = 'mahjong.game';
 export const STATS_KEY = 'mahjong.stats';
 export const UPSIDE_DOWN_KEY = 'mahjong.upsideDown';
+export const MODE_KEY = 'mahjong.mode';
+export const STONE_SET_KEY = 'mahjong.stoneSet';
+export const BACK_KEY = 'mahjong.back';
+export const PADDING_KEY = 'mahjong.padding';
 
 export interface KeyValue {
   getItem(key: string): string | null;
@@ -15,9 +22,29 @@ export interface Count {
   won: number;
 }
 
-export type Stats = Record<Level, Count>;
+/** Shelf and Classic each have a count per level. */
+export type Stats = Record<Mode, Record<Level, Count>>;
 
-const LEVELS: readonly Level[] = ['easy', 'medium', 'hard', 'extreme'];
+/** What the player chose on the start screen. Mode and stone set belong to a game; back and padding are only looks. */
+export interface Settings {
+  mode: Mode;
+  stoneSet: StoneSet;
+  upsideDown: boolean;
+  back: Back;
+  padding: boolean;
+}
+
+const MODES: readonly Mode[] = ['shelf', 'classic'];
+const STONE_SETS: readonly StoneSet[] = ['riichi', 'traditional'];
+const BACK_IDS: readonly Back[] = BACKS.map((b) => b.id);
+
+const KEYS: { readonly [K in keyof Settings]: string } = {
+  mode: MODE_KEY,
+  stoneSet: STONE_SET_KEY,
+  upsideDown: UPSIDE_DOWN_KEY,
+  back: BACK_KEY,
+  padding: PADDING_KEY,
+};
 
 /** localStorage, or a memory stand-in when the browser blocks it. The game then lasts only until reload. */
 export function deviceStore(): KeyValue {
@@ -51,12 +78,62 @@ function writeJson(kv: KeyValue, key: string, value: unknown): void {
   }
 }
 
+function oneOf<T>(list: readonly T[], value: unknown): value is T {
+  return list.includes(value as T);
+}
+
+/** Existing player: has any saved data of this game. Blocked storage counts as new. */
+function isExistingPlayer(kv: KeyValue): boolean {
+  try {
+    return [GAME_KEY, STATS_KEY, UPSIDE_DOWN_KEY].some((key) => kv.getItem(key) !== null);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The settings. A player without a saved mode is decided here, once: existing players get Shelf with Riichi stones,
+ * new players Classic with Traditional stones. That choice is saved at once, so it is never made again.
+ */
+export function loadSettings(kv: KeyValue): Settings {
+  const savedMode = readJson(kv, MODE_KEY);
+  const savedStoneSet = readJson(kv, STONE_SET_KEY);
+  let mode: Mode;
+  let stoneSet: StoneSet;
+  if (oneOf(MODES, savedMode)) {
+    mode = savedMode;
+    stoneSet = oneOf(STONE_SETS, savedStoneSet) ? savedStoneSet : 'riichi';
+  } else {
+    const existing = isExistingPlayer(kv);
+    mode = existing ? 'shelf' : 'classic';
+    stoneSet = existing ? 'riichi' : 'traditional';
+    saveSetting(kv, 'mode', mode);
+    saveSetting(kv, 'stoneSet', stoneSet);
+  }
+  const upsideDown = readJson(kv, UPSIDE_DOWN_KEY);
+  const back = readJson(kv, BACK_KEY);
+  const padding = readJson(kv, PADDING_KEY);
+  return {
+    mode,
+    stoneSet,
+    upsideDown: typeof upsideDown === 'boolean' ? upsideDown : true,
+    back: oneOf(BACK_IDS, back) ? back : 'plain',
+    padding: typeof padding === 'boolean' ? padding : true,
+  };
+}
+
+export function saveSetting<K extends keyof Settings>(kv: KeyValue, key: K, value: Settings[K]): void {
+  writeJson(kv, KEYS[key], value);
+}
+
 function isDeal(v: unknown): v is Deal {
   const d = v as Partial<Deal> | null;
   return (
     typeof d === 'object' &&
     d !== null &&
     LEVELS.includes(d.level as Level) &&
+    oneOf(MODES, d.mode) &&
+    oneOf(STONE_SETS, d.stoneSet) &&
     Array.isArray(d.positions) &&
     Array.isArray(d.faces) &&
     Array.isArray(d.upsideDown) &&
@@ -75,9 +152,26 @@ function isGameState(v: unknown): v is GameState {
     Array.isArray(s.holder) &&
     Array.isArray(s.seen) &&
     s.seen.length === s.deal.positions.length &&
+    (s.selected === null || Number.isInteger(s.selected)) &&
     (s.previous === null || Number.isInteger(s.previous)) &&
     (s.status === 'playing' || s.status === 'won' || s.status === 'lost')
   );
+}
+
+/** Games saved before modes existed are Shelf games with Riichi stones. Games saved before `selected` have none selected. */
+function withModeDefaults(v: unknown): unknown {
+  const s = v as Partial<GameState> | null;
+  if (typeof s !== 'object' || s === null || typeof s.deal !== 'object' || s.deal === null) return v;
+  const deal = s.deal as Partial<Deal>;
+  return {
+    ...s,
+    deal: {
+      ...deal,
+      mode: deal.mode === undefined ? 'shelf' : deal.mode,
+      stoneSet: deal.stoneSet === undefined ? 'riichi' : deal.stoneSet,
+    },
+    selected: s.selected === undefined ? null : s.selected,
+  };
 }
 
 /** Games saved before `seen` and `previous` existed: only the flipped stone counts as seen. */
@@ -89,7 +183,7 @@ function withSeen(v: unknown): unknown {
 
 /** The running game, or null when none is saved or the saved data is unreadable. */
 export function loadGame(kv: KeyValue): GameState | null {
-  const game = withSeen(readJson(kv, GAME_KEY));
+  const game = withSeen(withModeDefaults(readJson(kv, GAME_KEY)));
   return isGameState(game) ? game : null;
 }
 
@@ -97,37 +191,35 @@ export function saveGame(kv: KeyValue, game: GameState): void {
   writeJson(kv, GAME_KEY, game);
 }
 
-export function loadStats(kv: KeyValue): Stats {
-  const raw = readJson(kv, STATS_KEY);
+/** One block of counts. Broken or missing levels count as zero. */
+function readBlock(raw: unknown): Record<Level, Count> {
   const data = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<Level, Partial<Count>>>;
-  const stats = {} as Stats;
+  const block = {} as Record<Level, Count>;
   for (const level of LEVELS) {
     const c = data[level];
     const valid = typeof c === 'object' && c !== null && Number.isInteger(c.played) && Number.isInteger(c.won);
-    stats[level] = valid ? { played: c.played!, won: c.won! } : { played: 0, won: 0 };
+    block[level] = valid ? { played: c.played!, won: c.won! } : { played: 0, won: 0 };
   }
-  return stats;
+  return block;
+}
+
+/** Shelf levels are stored flat at the top, as before Classic existed. Classic is stored under the key "classic". */
+export function loadStats(kv: KeyValue): Stats {
+  const raw = readJson(kv, STATS_KEY);
+  const data = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  return { shelf: readBlock(data), classic: readBlock(data.classic) };
 }
 
 /** Counts a finished game, then removes the running game. Stats are written first, so a game is never lost uncounted. */
-export function finishGame(kv: KeyValue, level: Level, won: boolean): void {
+export function finishGame(kv: KeyValue, deal: Pick<Deal, 'mode' | 'level'>, won: boolean): void {
   const stats = loadStats(kv);
-  stats[level].played += 1;
-  if (won) stats[level].won += 1;
-  writeJson(kv, STATS_KEY, stats);
+  const count = stats[deal.mode][deal.level];
+  count.played += 1;
+  if (won) count.won += 1;
+  writeJson(kv, STATS_KEY, { ...stats.shelf, classic: stats.classic });
   try {
     kv.removeItem(GAME_KEY);
   } catch {
     // Blocked: the finished game is shown again after a reload, and it is not counted again.
   }
-}
-
-/** Whether new games have upside-down stones. On unless saved off. */
-export function loadUpsideDown(kv: KeyValue): boolean {
-  const on = readJson(kv, UPSIDE_DOWN_KEY);
-  return typeof on === 'boolean' ? on : true;
-}
-
-export function saveUpsideDown(kv: KeyValue, on: boolean): void {
-  writeJson(kv, UPSIDE_DOWN_KEY, on);
 }

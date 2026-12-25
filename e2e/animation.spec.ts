@@ -1,6 +1,7 @@
+import { matches } from '../src/game/faces';
 import { canTap } from '../src/game/rules';
 import type { GameState } from '../src/game/types';
-import { centre, emptyPoint, expect, glideMs, open, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
+import { centre, emptyPoint, expect, glideMs, openShelf, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
 import type { Page } from '@playwright/test';
 
 /** The way back from a peek and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
@@ -51,7 +52,7 @@ interface Track {
 async function track(page: Page, s: number, kind: Kind, act: () => Promise<unknown>): Promise<Track> {
   const armed = await page.evaluateHandle(
     ([s, kind]) => {
-      const el = document.querySelector<HTMLElement>(`.stone[data-stone="${s}"][data-place]`)!;
+      const el = document.querySelector<HTMLElement>(`.table-host .stone[data-stone="${s}"][data-place]`)!;
       const read = () => {
         if (kind === 'turn') {
           const turn = el.querySelector('.turn');
@@ -115,7 +116,7 @@ function check(step: string, t: Track, ms: number, kind: Kind, curve: Curve) {
 const measureFlyIn = (page: Page) =>
   page.evaluate(async () => {
     const timing = (a: Animation) => (a.effect as KeyframeEffect).getComputedTiming();
-    const all = [...document.querySelectorAll('.stone')].flatMap((el) => el.getAnimations());
+    const all = [...document.querySelectorAll('.table-host .stone')].flatMap((el) => el.getAnimations());
     const last = all.reduce((a, b) => (Number(timing(b).endTime) > Number(timing(a).endTime) ? b : a));
     await last.ready;
     const read = () =>
@@ -136,13 +137,14 @@ const measureFlyIn = (page: Page) =>
     };
   });
 
+// Shelf mode, where the holder is.
 for (const [name, stones] of [
-  ['Easy', 48],
-  ['Extreme', 120],
+  ['Easy', 80],
+  ['Extreme', 144],
 ] as const) {
   test(`animations run at the same speed in every browser: ${name}, ${stones} stones`, async ({ page }, testInfo) => {
     test.setTimeout(60_000);
-    await open(page);
+    await openShelf(page);
     await page.getByRole('button', { name, exact: true }).click();
 
     const fly = await measureFlyIn(page);
@@ -184,9 +186,9 @@ for (const [name, stones] of [
     const holder: number[] = [];
     for (const s of solution) {
       const step = `stone ${s}`;
-      if (holder.some((h) => faces[h] === faces[s])) {
+      if (holder.some((h) => matches(faces[h], faces[s]))) {
         // Flip if needed, then glide, rest for 50 ms, meet and fade. The stones meet at one speed: 300 ms for the 2.3 stone widths between the outer slots.
-        const apart = holder.length - holder.findIndex((h) => faces[h] === faces[s]);
+        const apart = holder.length - holder.findIndex((h) => matches(faces[h], faces[s]));
         await run('pair', s, 'pair', (upsideDown[s] ? FLIP_MS : 0) + MS + 50 + (await glideMs(page, s, holder.length, true)) + (MS * (1.1 * apart - 1)) / 2.3, () => tap(stone(page, s)));
         break;
       }

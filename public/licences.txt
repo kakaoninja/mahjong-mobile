@@ -3,18 +3,67 @@ Mahjong Mobile - licences and sources
 This site uses third-party material. Sources and their pinned versions:
 
 1. Stone faces (src/art/faces/*.svg, the 34 Regular faces, file size reduced, rendering unchanged)
+   and the riichi back (src/art/backs.css, its flat colour taken from Regular/Back.svg, without the rounded corners)
    Source:  https://github.com/FluffyStuff/riichi-mahjong-tiles
    Commit:  26e127ba2117f45cdce5ea0225748cc0cfad3169
    Licence: CC0 1.0 Universal (public domain dedication)
             https://creativecommons.org/publicdomain/zero/1.0/
 
-2. Layout generator (code adapted for random layouts)
+2. Traditional stone faces (src/art/faces-traditional/*.svg, 41 drawn faces, file size reduced, rendering unchanged;
+   the white dragon is blank, as there is no file for it in the source)
+   Source:  https://github.com/lietxia/mahjong_graphic
+   Folder:  Vectors 矢量图/SVG(透明背景 Transparent background)
+   Commit:  3e275804ff58325306710bef3a7406860444bc6a
+   Licence: the licence file of the repository, reproduced in full below (M+ font licence text, as the repository has it).
+
+3. Backs jade, bamboo, blue, red and ink (src/art/backs/*.svg, redrawn from the LOOKS and pattern of src/backs.ts)
+   Source:  https://github.com/johnmorrisdotca/jarajara
+   Commit:  be64ad7d8e2e9e73ee259a139a12193901c4421d
+   Licence: MIT, reproduced in full below.
+
+4. Layout generator (code adapted for random layouts)
    Source:  https://github.com/ffalt/mah
    Commit:  f3b213158d299639e4bbf1bc6cbe79a3380de2bd
    Licence: MIT, reproduced in full below.
 
 --------------------------------------------------------------------------------
-MIT licence (mah)
+Licence of entry 2 (lietxia/mahjong_graphic, LICENSE)
+--------------------------------------------------------------------------------
+
+這些字型爲自由軟件，您可以自由使用、複製和分發它。不論是否修改過它，不論作爲商業使用還是作爲非商業性使用，都是許可的。 我們按照這些字型的「現狀」釋出它們，然而我們並無責任確保這一點。
+
+These fonts are free softwares. Unlimited permission is granted to use, copy, and distribute it, with or without modification, either commercially and noncommercially. THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY.
+
+これらのフォントはフリー（自由な）ソフトウエアです。 あらゆる改変の有無に関わらず、また商業的な利用であっても、自由にご利用、複製、再配布することができますが、全て無保証とさせていただきます。
+
+--------------------------------------------------------------------------------
+Licence of entry 3 (jarajara, LICENSE)
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 John Morris
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+Licence of entry 4 (mah)
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)

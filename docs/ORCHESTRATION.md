@@ -13,7 +13,9 @@ Nothing exists yet: no git repository, no GitHub repository, no code.
 | What | Source | Licence |
 |---|---|---|
 | Layout generator, solvable dealing | [ffalt/mah](https://github.com/ffalt/mah) at `f3b213158d299639e4bbf1bc6cbe79a3380de2bd` | MIT, keep the copyright notice |
-| Stone faces (`Regular/*.svg`) | [riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) at `26e127ba2117f45cdce5ea0225748cc0cfad3169` | CC0 |
+| Riichi faces and back (`Regular/*.svg`) | [riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) at `26e127ba2117f45cdce5ea0225748cc0cfad3169` | CC0 |
+| Traditional faces (`Vectors 矢量图/SVG(透明背景 Transparent background)/`) | [mahjong_graphic](https://github.com/lietxia/mahjong_graphic) at `3e275804ff58325306710bef3a7406860444bc6a` | Permissive M+ font licence, ship its text |
+| Backs jade, bamboo, blue, red, ink (`src/backs.ts`) | [jarajara](https://github.com/johnmorrisdotca/jarajara) at `be64ad7d8e2e9e73ee259a139a12193901c4421d` | MIT, keep the copyright notice |
 
 - Generator: `src/app/model/random-layout/`, plus `rng.ts`, `hash.ts`, `types.ts` and `src/app/modules/editor/model/optimize.ts`.
 - Dealing: `src/app/model/builder/solvable.ts` shows the method: repeatedly remove two random free stones and give them the same face.

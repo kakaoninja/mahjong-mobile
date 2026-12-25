@@ -102,7 +102,7 @@ async function installOnline(page: Page, site: Site) {
   expect(cached).toEqual(expect.arrayContaining(expected));
 }
 
-async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extreme') {
+async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extreme' | 'Huge') {
   await tap(page.getByRole('button', { name: level, exact: true }));
   await expect(page.locator('.table-host')).toBeVisible();
   await waitLanded(page);
@@ -181,19 +181,51 @@ test.describe('installed app', () => {
     await expect(offline.getByRole('heading', { name: 'Mahjong' })).toBeVisible();
     await page.close();
 
-    for (const level of ['Easy', 'Medium', 'Hard', 'Extreme'] as const) {
+    // Every game uses the Traditional stones now. Classic is a new player's mode; Shelf is set by hand.
+    const games = [
+      { level: 'Easy', mode: 'classic' },
+      { level: 'Extreme', mode: 'shelf' },
+      { level: 'Huge', mode: 'classic' },
+    ] as const;
+    for (const { level, mode } of games) {
       await offline.evaluate(() => localStorage.clear());
+      if (mode === 'shelf') await offline.evaluate(() => localStorage.setItem('mahjong.mode', '"shelf"'));
       await offline.reload();
       await startGame(offline, level);
       const game = (await readGame(offline))!;
       expect(game.deal.level).toBe(level.toLowerCase());
+      expect(game.deal.mode).toBe(mode);
+      expect(game.deal.stoneSet).toBe('traditional');
       await expectFacesLoaded(offline, game);
       await makeMoves(offline, 2);
       await expectReloadKeepsGame(offline);
     }
 
+    // All seven backs: the artwork of five of them is an image, which must really load. The other two are drawn in CSS.
+    await offline.evaluate(() => localStorage.removeItem('mahjong.game'));
+    await offline.reload();
+    const backs = await offline.getByRole('radio').all();
+    expect(backs).toHaveLength(7);
+    let images = 0;
+    for (const back of backs) {
+      await tap(back);
+      const width = await back.evaluate(async (el) => {
+        const url = /url\("(.+?)"\)/.exec(getComputedStyle(el.querySelector('.back')!).backgroundImage)?.[1];
+        if (!url) return null;
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        return image.naturalWidth;
+      });
+      if (width === null) continue;
+      images++;
+      expect(width).toBeGreaterThan(0);
+    }
+    expect(images, 'backs with an image').toBe(5);
+
     // The menu's licences link opens licences.txt from the cache, not the home page.
     await tap(offline.getByRole('button', { name: 'Menu' }));
+    await tap(offline.getByRole('button', { name: 'Licences and credits' }));
     const [licences] = await Promise.all([
       context.waitForEvent('page'),
       tap(offline.getByRole('link', { name: 'Licences' })),

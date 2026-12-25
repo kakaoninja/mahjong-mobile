@@ -1,0 +1,55 @@
+/*
+ * The look of a back as CSS variables, so that the nearest element with data-back or data-padding decides:
+ * --back-background (value of background), --back-rim (value of box-shadow), --back-padding (stone widths, a plain number).
+ */
+:root,
+[data-back='plain'] {
+  --back-background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 7px), #9ab4c6;
+  --back-rim: inset 0 0 0 2px #7894a8;
+}
+
+/*
+ * Jade, bamboo, blue, red and ink: drawn in backs/*.svg (30 x 40, full bleed), made from the backs of
+ * johnmorrisdotca/jarajara (MIT). The svg is covered over the back box, so it fills it with or without padding.
+ */
+[data-back='jade'] {
+  --back-background: url('./backs/jade.svg') center / cover no-repeat, #2f7a5a;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+[data-back='bamboo'] {
+  --back-background: url('./backs/bamboo.svg') center / cover no-repeat, #d9b774;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+[data-back='blue'] {
+  --back-background: url('./backs/blue.svg') center / cover no-repeat, #2a5ea8;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+[data-back='red'] {
+  --back-background: url('./backs/red.svg') center / cover no-repeat, #b23a33;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+[data-back='ink'] {
+  --back-background: url('./backs/ink.svg') center / cover no-repeat, #26282d;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+/* Riichi: the flat red of FluffyStuff's Regular/Back.svg, without its rounded corners (which show ivory with padding off). */
+[data-back='riichi'] {
+  --back-background: #ff3737;
+  --back-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+:root,
+[data-padding='on'] {
+  --back-padding: 0.07;
+}
+
+[data-padding='off'] {
+  --back-padding: 0;
+}

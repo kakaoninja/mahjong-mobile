@@ -1,6 +1,6 @@
 // Ported from ffalt/mah src/app/model/random-layout/base-layer.ts at f3b213158d299639e4bbf1bc6cbe79a3380de2bd, with docs/reference/generator-5wide.patch applied.
 import type { Mapping } from './types';
-import { type BaseLayerOptions, X_MAX, Y_MAX } from './consts';
+import { type BaseLayerOptions, BASE_MAX, BASE_MIN, X_MAX, Y_MAX } from './consts';
 import { generateBaseLayerChecker } from './base-layer-checker';
 import { generateBaseLayerLines } from './base-layer-lines';
 import { generateBaseLayerRings } from './base-layer-rings';
@@ -108,7 +108,7 @@ function splitArea(baseMin: number, baseMax: number, mirrorX: boolean, mirrorY: 
 export function generateBaseLayerMode(mirrorX: boolean, mirrorY: boolean, mode: string): Mapping {
 	switch (mode) {
 		case 'checker': {
-			const { minTarget, maxTarget } = splitArea(18, 32, mirrorX, mirrorY);
+			const { minTarget, maxTarget } = splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY);
 			const xRangeMin = mirrorX ? 4 : 6;
 			const xRangeMax = mirrorX ? Math.floor(X_MAX / 2) : X_MAX;
 			const yRangeMin = mirrorY ? 6 : 10;
@@ -119,25 +119,25 @@ export function generateBaseLayerMode(mirrorX: boolean, mirrorY: boolean, mode: 
 			return generateBaseLayerChecker({ minTarget, maxTarget, xMax, yMax });
 		}
 		case 'lines': {
-			return generateBaseLayerLines(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerLines(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'rings': {
-			return generateBaseLayerRings(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerRings(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'areas': {
-			return generateBaseLayerAreas(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerAreas(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'cross': {
-			return generateBaseLayerCross(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerCross(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'diamond': {
-			return generateBaseLayerDiamond(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerDiamond(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'triangle': {
-			return generateBaseLayerTriangle(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerTriangle(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		case 'shapes': {
-			return generateBaseLayerShapes(splitArea(18, 32, mirrorX, mirrorY));
+			return generateBaseLayerShapes(splitArea(BASE_MIN, BASE_MAX, mirrorX, mirrorY));
 		}
 		default: {
 			throw new Error('Invalid mode');
