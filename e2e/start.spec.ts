@@ -284,6 +284,30 @@ test.describe('menu pages', () => {
     await expect(menuTheme(page)).toBeVisible();
   });
 
+  test('Back to main menu is shown only during a game, and leaves it at once, uncounted and for good', async ({ page }) => {
+    const leave = menu(page).getByRole('button', { name: 'Back to main menu' });
+    await open(page);
+    await openMenu(page);
+    await expect(menu(page)).toBeVisible();
+    await expect(leave).toBeHidden();
+    await page.keyboard.press('Escape');
+    await open(page, winning());
+    const stats = await page.evaluate(() => localStorage.getItem('mahjong.stats'));
+    await openMenu(page);
+    await expect(leave).toHaveCSS('background-color', 'rgb(178, 58, 51)');
+    await leave.click();
+    await expect(menu(page)).toBeHidden();
+    await expect(card(page)).toBeVisible();
+    await expect(page.locator('.table-host')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('mahjong.game'))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('mahjong.stats'))).toBe(stats);
+    await page.reload();
+    await expect(card(page)).toBeVisible();
+    await card(page).getByRole('button', { name: 'Easy' }).click();
+    await expect(page.locator('.table-host')).toBeVisible();
+    await expect(page.locator('.result')).toBeHidden();
+  });
+
   test('the dialog is centred on every page, within 1 px', async ({ page }) => {
     await open(page, winning());
     const view = page.viewportSize()!;

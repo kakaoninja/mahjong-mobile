@@ -217,9 +217,14 @@ export function finishGame(kv: KeyValue, deal: Pick<Deal, 'mode' | 'level'>, won
   count.played += 1;
   if (won) count.won += 1;
   writeJson(kv, STATS_KEY, { ...stats.shelf, classic: stats.classic });
+  clearGame(kv);
+}
+
+/** Removes the running game. */
+export function clearGame(kv: KeyValue): void {
   try {
     kv.removeItem(GAME_KEY);
   } catch {
-    // Blocked: the finished game is shown again after a reload, and it is not counted again.
+    // Blocked: the game is shown again after a reload. A finished one is not counted again.
   }
 }

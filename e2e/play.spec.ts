@@ -717,7 +717,7 @@ test.describe('menu', () => {
     }
     await expect(credits.locator('.licences a')).toHaveAttribute('href', /licences\.txt$/);
 
-    await credits.getByRole('button', { name: 'Back' }).click();
+    await credits.getByRole('button', { name: 'Back', exact: true }).click();
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
     expect(await snapshot(page)).toEqual(before);
