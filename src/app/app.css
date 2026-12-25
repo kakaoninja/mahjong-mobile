@@ -122,6 +122,7 @@ a:focus-visible {
   display: grid;
   justify-items: start;
   gap: 4px;
+  width: 100%;
 }
 
 /* Short screens: a tighter card, so it covers less of the holder. */
@@ -186,25 +187,23 @@ a:focus-visible {
   width: 100%;
 }
 
-/* The stone sets: one row of stones each, which is one button. */
+/* The stone set switch: its stones are bigger than the backs, and fill the rest of the row. */
 .sets {
-  display: grid;
-  gap: 8px;
-  margin-top: 6px;
+  --stone: clamp(30px, calc((100vw - 244px) / 3 - 6px), 42px);
+  width: 100%;
 }
 
-.sets button {
+.sets .stones {
   display: flex;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  gap: 3px;
+  margin-left: auto;
 }
 
-.swatch {
+/* The stone with its visible edge: 1.09 stones wide, 1.42 high, and the 1 px line round that. */
+.sets .swatch {
   position: relative;
-  width: 38px;
-  height: 44px;
+  width: calc(var(--stone) * 1.09 + 1px);
+  height: calc(var(--stone) * 1.4233 + 1px);
 }
 
 .backs button {
@@ -218,8 +217,7 @@ a:focus-visible {
   background: transparent;
 }
 
-.backs button[aria-checked='true'],
-.sets button[aria-checked='true'] {
+.backs button[aria-checked='true'] {
   outline: 2px solid #f6f0de;
   outline-offset: 2px;
 }
@@ -284,13 +282,17 @@ a:focus-visible {
   transition: transform 0.3s ease-out, background 0.3s ease-out;
 }
 
-.switch input:checked + .track {
+/* The mode and stone set switches (.either) look the same in both states: neither is "off". */
+.switch:not(.either) input:checked + .track {
   border-color: #9ab4c6;
   background: #9ab4c6;
 }
 
 .switch input:checked + .track::after {
   transform: translateX(18px);
+}
+
+.switch:not(.either) input:checked + .track::after {
   background: #1f4031;
 }
 

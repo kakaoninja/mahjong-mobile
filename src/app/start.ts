@@ -20,7 +20,7 @@ export interface StartActions {
 export interface Start {
   /** Shows changed settings on the controls. */
   sync(settings: Settings): void;
-  /** The start screen opens: the rows of the stone sets show new random faces. */
+  /** The start screen opens: the stone set shows new random faces. */
   open(): void;
 }
 

@@ -6,7 +6,7 @@ const card = (page: Page) => page.locator('.choice');
 const back = (page: Page, name: string) => card(page).getByRole('radio', { name, exact: true });
 const paddingSwitch = (page: Page) => card(page).getByRole('switch', { name: 'Backface padding' });
 const modeSwitch = (page: Page) => page.locator('.switch', { hasText: /Shelf mode|Classic mode/ });
-const setRow = (page: Page, name: 'Traditional' | 'Riichi') => page.getByRole('radio', { name: `${name} stones` });
+const setSwitch = (page: Page) => page.locator('.switch.sets');
 const upsideSwitch = (page: Page) => page.locator('.switch', { hasText: 'Upside-down stones' });
 const menu = (page: Page) => page.locator('dialog.menu');
 const menuPage = (page: Page, name: 'main' | 'theme' | 'credits') => menu(page).locator(`[data-page="${name}"]`);
@@ -80,6 +80,15 @@ test.describe('start screen', () => {
     expect(await shelf.locator('.track').boundingBox()).toEqual(before);
   });
 
+  test('the start card lists the mode, stone set, upside-down, padding and backs from top to bottom', async ({ page }) => {
+    await open(page);
+    const rows = await card(page)
+      .locator('.options > label, .theme > label, .theme > .backs')
+      .evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.text')?.textContent ?? 'Back', top: el.getBoundingClientRect().top })));
+    expect(rows.map((r) => r.name)).toEqual(['Classic mode', 'Traditional', 'Upside-down stones', 'Backface padding', 'Back']);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].top).toBeGreaterThan(rows[i - 1].top);
+  });
+
   test('the holder shows at the top only in Shelf mode, centred, clear of the menu button', async ({ page }) => {
     for (const height of [640, 700, 720, 721, 760, 820, 821, 844]) {
       await page.setViewportSize({ width: 360, height });
@@ -150,7 +159,7 @@ test.describe('start screen', () => {
 
   test('the back and padding controls are on the start card', async ({ page }) => {
     await open(page);
-    await expect(card(page).getByRole('radio')).toHaveCount(9);
+    await expect(card(page).getByRole('radio')).toHaveCount(7);
     for (const name of ['Light blue', 'Jade', 'Bamboo', 'Blue', 'Red', 'Ink', 'Riichi']) await expect(back(page, name)).toBeVisible();
     await expect(paddingSwitch(page)).toBeVisible();
   });
@@ -325,38 +334,97 @@ test.describe('stone set', () => {
   /** The face files shown in the scatter are all of one set. */
   const riichiFaces = (page: Page) =>
     page.$$eval('.scatter .stone img', (els) => els.filter((el) => /\/(Man|Pin|Sou|Ton|Nan|Shaa|Pei|Haku|Hatsu|Chun)[^/]*\.svg$/.test((el as HTMLImageElement).src)).length);
+  /** The file names of the faces on the stone set switch. */
+  const faces = (page: Page) => setSwitch(page).locator('.stones img').evaluateAll((els) => els.map((el) => (el as HTMLImageElement).src.split('/').pop()!));
+  /** The stone boxes on the stone set switch: x, y, width, height. */
+  const stoneBoxes = (page: Page) =>
+    setSwitch(page).locator('.stone').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      }),
+    );
 
   test('Riichi stones change the background at once, are remembered, and are dealt in the next game', async ({ page }) => {
     await open(page);
-    await expect(setRow(page, 'Traditional')).toBeChecked();
+    await expect(setSwitch(page)).toHaveText(/Traditional/);
+    await expect(setSwitch(page).getByRole('switch')).not.toBeChecked();
     expect(await riichiFaces(page)).toBe(0);
     const before = await scatterBoxes(page);
-    await setRow(page, 'Riichi').click();
-    await expect(setRow(page, 'Traditional')).not.toBeChecked();
+    await setSwitch(page).click();
+    await expect(setSwitch(page)).toHaveText(/Riichi/);
+    await expect(setSwitch(page).getByRole('switch')).toBeChecked();
     expect(await riichiFaces(page)).toBe(before.length);
     expect(await scatterBoxes(page)).toEqual(before);
     await page.reload();
-    await expect(setRow(page, 'Riichi')).toBeChecked();
+    await expect(setSwitch(page)).toHaveText(/Riichi/);
+    await expect(setSwitch(page).getByRole('switch')).toBeChecked();
     await page.getByRole('button', { name: 'Extreme', exact: true }).click();
     await expect(liveStones(page)).toHaveCount(136);
     expect((await readGame(page))?.deal.stoneSet).toBe('riichi');
   });
 
-  test('each row shows 5 different faces of its set, new ones on every opening, and Traditional always has a flower or a season', async ({ page }) => {
+  test('the switch shows 3 different faces of the selected set only, new ones on every opening, and Traditional always has a flower or a season', async ({ page }) => {
     await open(page);
-    const faces = (name: 'Traditional' | 'Riichi') => setRow(page, name).locator('img').evaluateAll((els) => els.map((el) => (el as HTMLImageElement).src.split('/').pop()!));
     const seen = new Set<string>();
     for (let i = 0; i < 10; i++) {
-      const [traditional, riichi] = [await faces('Traditional'), await faces('Riichi')];
-      expect(new Set(traditional).size).toBe(5);
-      expect(new Set(riichi).size).toBe(5);
+      const traditional = await faces(page);
+      expect(traditional).toHaveLength(3);
+      expect(new Set(traditional).size).toBe(3);
+      expect(traditional.every((f) => /^[a-z]/.test(f))).toBe(true);
       expect(traditional.some((f) => /^(plum|orchid|chrysanthemum|bamboo|spring|summer|autumn|winter)-/.test(f))).toBe(true);
+      expect(traditional.some((f) => /^haku/i.test(f))).toBe(false);
+      // Toggling shows the Riichi faces, and back again the same Traditional ones, until the next opening.
+      await setSwitch(page).click();
+      const riichi = await faces(page);
+      expect(riichi).toHaveLength(3);
+      expect(new Set(riichi).size).toBe(3);
       expect(riichi.every((f) => /^[A-Z]/.test(f))).toBe(true);
-      expect([...traditional, ...riichi].some((f) => /^haku/i.test(f))).toBe(false);
-      seen.add([...traditional, ...riichi].join());
+      expect(riichi.some((f) => /^haku/i.test(f))).toBe(false);
+      await setSwitch(page).click();
+      expect(await faces(page)).toEqual(traditional);
+      seen.add(traditional.join());
       await page.reload();
     }
     expect(seen.size).toBeGreaterThan(1);
+  });
+
+  test('toggling moves neither the track nor the stones', async ({ page }) => {
+    await open(page);
+    const track = await setSwitch(page).locator('.track').boundingBox();
+    const stones = await stoneBoxes(page);
+    await setSwitch(page).click();
+    await expect(setSwitch(page)).toHaveText(/Riichi/);
+    expect(await setSwitch(page).locator('.track').boundingBox()).toEqual(track);
+    expect(await stoneBoxes(page)).toEqual(stones);
+  });
+
+  test('the track of the mode and stone set switches is the same colour in both states, and the knob still slides', async ({ page }) => {
+    await open(page);
+    const off = 'rgba(246, 240, 222, 0.12)';
+    const edge = 'rgba(246, 240, 222, 0.5)';
+    const state = (locator: ReturnType<typeof setSwitch>) =>
+      locator.evaluate((el) => {
+        const track = el.querySelector('.track')!;
+        const style = getComputedStyle(track);
+        return {
+          background: style.backgroundColor,
+          border: style.borderTopColor,
+          knob: getComputedStyle(track, '::after').backgroundColor,
+          moved: getComputedStyle(track, '::after').transform !== 'none',
+        };
+      });
+    for (const row of [modeSwitch(page), setSwitch(page)]) {
+      await expect.poll(() => state(row)).toMatchObject({ background: off, border: edge, knob: 'rgb(246, 240, 222)' });
+    }
+    const before = [await state(modeSwitch(page)), await state(setSwitch(page))];
+    await modeSwitch(page).click();
+    await setSwitch(page).click();
+    await expect.poll(() => state(modeSwitch(page))).toMatchObject({ background: off, border: edge, knob: 'rgb(246, 240, 222)' });
+    await expect.poll(() => state(setSwitch(page))).toMatchObject({ background: off, border: edge, knob: 'rgb(246, 240, 222)' });
+    // The knob slides to the other end; it takes 0.3 s.
+    await expect.poll(async () => (await state(modeSwitch(page))).moved).toBe(!before[0].moved);
+    await expect.poll(async () => (await state(setSwitch(page))).moved).toBe(!before[1].moved);
   });
 
   test('the menu of a running game does not offer it', async ({ page }) => {
