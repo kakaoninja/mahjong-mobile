@@ -39,8 +39,8 @@ There is no undo, hint or shuffle.
 - A set has each flower and each season once, and every other face four times. No stone may appear more often than that.
 - Whether flowers and seasons appear is left to chance. Only the 144-stone levels always contain them all.
 
-A running game cannot be abandoned or restarted. It ends by winning or losing.
-This cannot trap the player: in Shelf at least one stone is always free to tap while stones remain, and Classic ends when no free pair is left.
+A running game cannot be restarted. It ends by winning, by losing, or with "Back to main menu" in the menu, which discards it at once.
+Even without that button nothing can trap the player: in Shelf at least one stone is always free to tap while stones remain, and Classic ends when no free pair is left.
 
 Every deal has a winning path in its own mode. With hidden stones the player can still lose by not knowing them; that is accepted.
 
@@ -138,6 +138,7 @@ A switch on the start screen turns upside-down stones off for new games. It is o
 - The menu is one overlay with three pages. It opens on the statistics; two buttons there lead to "Theme" and to "Licences and credits".
   One page shows at a time, and pages change with a swipe animation *(default: 300 ms)*. The two inner pages have a button "Back".
   *(default)* "Theme" is offered only during a game, as the start screen already shows it.
+  During a game its first page also has a red button "Back to main menu". It leads to the start screen without asking for confirmation.
 - All overlays are centred on the screen: the start screen's card, the menu on every page, and the result panel.
 - The statistics cover only the currently selected mode, named above the table: its six levels with their played and won games.
 
@@ -257,7 +258,7 @@ Backface padding is a switch, on by default. It works for all seven.
 
 - The running game, saved after every move, with the selected stone in Classic.
 - Mode, back, backface padding, and whether new games have upside-down stones.
-- Games played and won, per mode and level, not split by stone set. *(default)* Every finished game counts, including a "Try again".
+- Games played and won, per mode and level, not split by stone set. *(default)* Every finished game counts, including a "Try again". A game left with "Back to main menu" does not count.
 
 | | New players | Existing players |
 |---|---|---|

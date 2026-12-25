@@ -40,6 +40,12 @@ button.secondary {
   color: #f6f0de;
 }
 
+button.danger {
+  border-color: #b23a33;
+  background: #b23a33;
+  color: #fff;
+}
+
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid #f6f0de;

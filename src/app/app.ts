@@ -8,7 +8,7 @@ import { createMenu } from './menu';
 import { createScatter } from './scatter';
 import { createStart } from './start';
 import { createTheme } from './theme';
-import { deviceStore, finishGame, loadGame, loadSettings, saveGame, saveSetting } from './storage';
+import { clearGame, deviceStore, finishGame, loadGame, loadSettings, saveGame, saveSetting } from './storage';
 import type { Settings } from './storage';
 
 /** A tap that moves stones to the holder is ignored this soon after the last one that did. Shelf mode only. */
@@ -64,7 +64,11 @@ export function startApp(app: HTMLElement): void {
     },
   });
   const menuButton = find<HTMLButtonElement>('.menu-button');
-  const openMenu = createMenu(find<HTMLDialogElement>('dialog'), store);
+  const openMenu = createMenu(find<HTMLDialogElement>('dialog'), store, () => {
+    // The game is gone and not counted: only finished games are.
+    clearGame(store);
+    toStart();
+  });
   // A running game shows its own mode; otherwise the mode setting.
   menuButton.addEventListener('click', () => openMenu(game ? game.deal.mode : settings.mode, game !== null));
 
@@ -111,10 +115,12 @@ export function startApp(app: HTMLElement): void {
     table.flyIn();
   }
 
-  find<HTMLButtonElement>('[data-action="new"]').addEventListener('click', () => {
+  function toStart() {
     game = null;
     render();
-  });
+  }
+
+  find<HTMLButtonElement>('[data-action="new"]').addEventListener('click', toStart);
   again.addEventListener('click', () => {
     if (game) startGame(rules.newGame(game.deal));
   });

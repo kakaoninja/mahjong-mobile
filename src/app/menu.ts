@@ -8,11 +8,12 @@ const MODE_NAMES: Readonly<Record<Mode, string>> = { shelf: 'Shelf mode', classi
 
 /**
  * Wires the menu dialog and returns the function that opens it for one mode. The dialog shows one page at a time: the statistics,
- * the theme (only in a game: the start screen has it already) or the credits. It has no control that could end or restart a running game.
+ * the theme (only in a game: the start screen has it already) or the credits. In a game it also has a button that calls `leave`, without asking.
  */
-export function createMenu(dialog: HTMLDialogElement, store: KeyValue): (mode: Mode, inGame: boolean) => void {
+export function createMenu(dialog: HTMLDialogElement, store: KeyValue, leave: () => void): (mode: Mode, inGame: boolean) => void {
   const pages = [...dialog.querySelectorAll<HTMLElement>('.page')];
   const themeButton = dialog.querySelector<HTMLButtonElement>('[data-open="theme"]')!;
+  const leaveButton = dialog.querySelector<HTMLButtonElement>('[data-leave]')!;
   const body = dialog.querySelector<HTMLTableSectionElement>('tbody')!;
   const modeName = dialog.querySelector<HTMLElement>('.mode-name')!;
   const list = dialog.querySelector<HTMLUListElement>('.credits')!;
@@ -50,6 +51,10 @@ export function createMenu(dialog: HTMLDialogElement, store: KeyValue): (mode: M
   }
 
   dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
+  leaveButton.addEventListener('click', () => {
+    dialog.close();
+    leave();
+  });
   dialog.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((button) => {
     button.addEventListener('click', () => {
       const from = pages.find((page) => page.classList.contains('active'))!.dataset.page!;
@@ -67,6 +72,7 @@ export function createMenu(dialog: HTMLDialogElement, store: KeyValue): (mode: M
   return (mode, inGame) => {
     fill(loadStats(store), mode);
     themeButton.hidden = !inGame;
+    leaveButton.hidden = !inGame;
     showPage('main');
     dialog.showModal();
   };
