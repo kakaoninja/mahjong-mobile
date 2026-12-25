@@ -201,7 +201,7 @@ From top to bottom:
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
   Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce and the fade share the same, gentler ease-out.
-  A released stone glides back in its own layer. The animations never block the next tap.
+  A released stone glides back above all other stones and drops into its own layer when it arrives. The animations never block the next tap.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
