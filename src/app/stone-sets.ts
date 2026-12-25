@@ -10,7 +10,7 @@ const FIRST_FLOWER = 34;
 
 export interface StoneSets {
   sync(stoneSet: StoneSet): void;
-  /** Shows new random faces of both sets. */
+  /** Shows new random faces of the chosen set. */
   shuffle(): void;
 }
 
@@ -36,17 +36,15 @@ export function createStoneSets(row: HTMLElement, choose: (stoneSet: StoneSet) =
   const box = row.querySelector<HTMLInputElement>('input')!;
   const text = row.querySelector<HTMLElement>('.text')!;
   const stones = row.querySelector<HTMLElement>('.stones')!;
-  /** The faces of each set since the last opening. */
-  let faces: Record<StoneSet, number[]> = { traditional: [], riichi: [] };
   /** The set on the switch and in the row; none before the first sync. */
   let shown: StoneSet | null = null;
 
   box.addEventListener('change', () => choose(box.checked ? 'riichi' : 'traditional'));
 
-  /** Draws the stones of a set, with the faces it has since the last opening. */
+  /** Draws stones of a set, with new random faces. */
   function draw(set: StoneSet) {
     stones.replaceChildren(
-      ...faces[set].map((face) => {
+      ...sample(set).map((face) => {
         const cell = document.createElement('span');
         cell.className = 'swatch';
         const piece = createPiece(0, faceUrls[set][face], 'face');
@@ -67,8 +65,7 @@ export function createStoneSets(row: HTMLElement, choose: (stoneSet: StoneSet) =
       draw(stoneSet);
     },
     shuffle() {
-      faces = { traditional: sample('traditional'), riichi: sample('riichi') };
-      // Before the first sync there is no set to draw yet; the sync draws the faces then.
+      // Before the first sync there is no set to draw yet; the sync draws it then.
       if (shown !== null) draw(shown);
     },
   };

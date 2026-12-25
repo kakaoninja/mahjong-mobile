@@ -187,8 +187,9 @@ a:focus-visible {
   width: 100%;
 }
 
-/* The stone set switch: its stones are bigger than the backs, and fill the rest of the row. */
+/* The stone set switch: its stones are bigger than the backs, and fill the rest of the row. The gap keeps them clear of the outline of the chosen back. */
 .sets {
+  margin-top: 8px;
   --stone: clamp(30px, calc((100vw - 244px) / 3 - 6px), 42px);
   width: 100%;
 }

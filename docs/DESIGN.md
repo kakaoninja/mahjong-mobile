@@ -156,12 +156,12 @@ From top to bottom:
 1. Title.
 2. Six level buttons in two columns and three rows: Easy, Medium, Hard, Extreme, Large, Huge.
 3. A switch whose text changes between "Shelf mode" and "Classic mode".
-4. A switch whose text changes between "Traditional" and "Riichi", with 3 different random faces of the chosen set to its right, at its right end.
+4. The switch "Upside-down stones".
+5. The theme controls, always shown.
+6. After a slight gap: a switch whose text changes between "Traditional" and "Riichi", with 3 different random faces of the chosen set to its right, at its right end.
    Its stones are bigger than the backs. The Traditional faces always include a flower or a season.
-   New faces appear every time the start screen opens. *(default)* The blank white dragon is never shown.
+   New faces appear every time the start screen opens and every time this switch is used. The blank white dragon is never shown.
    The set belongs to a game, so a running game keeps its stones.
-5. The switch "Upside-down stones".
-6. The theme controls, always shown.
 
 - While Shelf mode is chosen, the four empty slots of the holder show at the top of the screen, drawn exactly as in a game, at the place and size they have on a 5 x 7 board. The card lies over them where they meet. They are only a sign and cannot be tapped.
 - Switches are aligned left. The switch itself never moves when its text changes.

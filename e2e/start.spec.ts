@@ -80,13 +80,15 @@ test.describe('start screen', () => {
     expect(await shelf.locator('.track').boundingBox()).toEqual(before);
   });
 
-  test('the start card lists the mode, stone set, upside-down, padding and backs from top to bottom', async ({ page }) => {
+  test('the start card lists the mode, upside-down, padding, backs and stone set from top to bottom', async ({ page }) => {
     await open(page);
     const rows = await card(page)
-      .locator('.options > label, .theme > label, .theme > .backs')
+      .locator('.options > label, .theme > *')
       .evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.text')?.textContent ?? 'Back', top: el.getBoundingClientRect().top })));
-    expect(rows.map((r) => r.name)).toEqual(['Classic mode', 'Traditional', 'Upside-down stones', 'Backface padding', 'Back']);
+    expect(rows.map((r) => r.name)).toEqual(['Classic mode', 'Upside-down stones', 'Backface padding', 'Back', 'Traditional']);
     for (let i = 1; i < rows.length; i++) expect(rows[i].top).toBeGreaterThan(rows[i - 1].top);
+    // The three switches at the top are evenly spaced.
+    expect(rows[2].top - rows[1].top).toBeCloseTo(rows[1].top - rows[0].top, 0);
   });
 
   test('the holder shows at the top only in Shelf mode, centred, clear of the menu button', async ({ page }) => {
@@ -364,9 +366,10 @@ test.describe('stone set', () => {
     expect((await readGame(page))?.deal.stoneSet).toBe('riichi');
   });
 
-  test('the switch shows 3 different faces of the selected set only, new ones on every opening, and Traditional always has a flower or a season', async ({ page }) => {
+  test('the switch shows 3 different faces of the selected set only, new ones on every opening and every switch, and Traditional always has a flower or a season', async ({ page }) => {
     await open(page);
     const seen = new Set<string>();
+    let redrawn = 0;
     for (let i = 0; i < 10; i++) {
       const traditional = await faces(page);
       expect(traditional).toHaveLength(3);
@@ -374,7 +377,7 @@ test.describe('stone set', () => {
       expect(traditional.every((f) => /^[a-z]/.test(f))).toBe(true);
       expect(traditional.some((f) => /^(plum|orchid|chrysanthemum|bamboo|spring|summer|autumn|winter)-/.test(f))).toBe(true);
       expect(traditional.some((f) => /^haku/i.test(f))).toBe(false);
-      // Toggling shows the Riichi faces, and back again the same Traditional ones, until the next opening.
+      // Toggling shows Riichi faces, and back again new Traditional ones.
       await setSwitch(page).click();
       const riichi = await faces(page);
       expect(riichi).toHaveLength(3);
@@ -382,11 +385,13 @@ test.describe('stone set', () => {
       expect(riichi.every((f) => /^[A-Z]/.test(f))).toBe(true);
       expect(riichi.some((f) => /^haku/i.test(f))).toBe(false);
       await setSwitch(page).click();
-      expect(await faces(page)).toEqual(traditional);
+      if ((await faces(page)).join() !== traditional.join()) redrawn++;
       seen.add(traditional.join());
       await page.reload();
     }
     expect(seen.size).toBeGreaterThan(1);
+    // The same three can come up again by chance, but hardly more than once.
+    expect(redrawn).toBeGreaterThan(7);
   });
 
   test('toggling moves neither the track nor the stones', async ({ page }) => {
