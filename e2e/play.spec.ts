@@ -86,7 +86,7 @@ test.describe('play on a hand-made board', () => {
     await open(page, seedGame({ faces: [0, 1, 2], holder: [0, 1], spread: true }));
     for (const s of [0, 1]) {
       const face = (await stone(page, s).boundingBox())!;
-      const slot = (await page.locator(`.slot[data-slot="${s}"]`).boundingBox())!;
+      const slot = (await page.locator(`.table-host .slot[data-slot="${s}"]`).boundingBox())!;
       expect(slot.width).toBeCloseTo(face.width, 1);
       expect(slot.height).toBeCloseTo(face.height, 1);
       expect(slot.x - face.x).toBeCloseTo(face.width * 0.09, 1);

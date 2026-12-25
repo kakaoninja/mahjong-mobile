@@ -159,7 +159,7 @@ From top to bottom:
 4. The switch "Upside-down stones".
 5. The theme controls, always shown.
 
-- While Shelf mode is chosen, the four empty slots of the holder show at the top of the screen. They are only a sign and cannot be tapped.
+- While Shelf mode is chosen, the four empty slots of the holder show at the top of the screen, drawn exactly as in a game, at the place and size they have on a 5 x 7 board. The card lies over them where they meet. They are only a sign and cannot be tapped.
 - Switches are aligned left. The switch itself never moves when its text changes.
 - Nothing scrolls, at phone size and on desktop.
 
@@ -179,10 +179,10 @@ From top to bottom:
 
 - About 20 stones at random positions, at most 3 layers high, looking as they do on the board.
 - Straight, not rotated; still; not tappable; never cut off by the screen edge.
-- Mostly around the edges, with the controls on top on solid surfaces. The stones have a slight Gaussian blur; the controls stay sharp.
+- Random over the whole board area of the chosen mode, also behind the controls, which lie on top on solid surfaces (Shelf: below the holder; Classic: the whole height). The stones have a slight Gaussian blur; the controls stay sharp.
 - It uses the chosen back, padding and stone set. A change in the theme updates the stones in place, without scattering them again.
-- With upside-down stones on, about a third show their back. With them off, all show faces. The mode changes nothing.
-- A new random scatter appears **every time** the start screen opens.
+- With upside-down stones on, about a third show their back. With them off, all show faces. The mode only changes the area they lie in.
+- A new random scatter appears **every time** the start screen opens and every time the mode is switched.
 
 ## Look and feel
 

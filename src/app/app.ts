@@ -36,7 +36,9 @@ export function startApp(app: HTMLElement): void {
     applyLook(app, settings);
     start.sync(settings);
     for (const theme of themes) theme.sync(settings);
-    scatter.update(settings);
+    // A new mode has other room for the stones, so they are scattered again.
+    if (key === 'mode') scatter.place(settings);
+    else scatter.update(settings);
   }
 
   const start = createStart(choice, {
@@ -44,7 +46,7 @@ export function startApp(app: HTMLElement): void {
     change,
   });
   const themes = [...app.querySelectorAll<HTMLElement>('.theme')].map((panel) => createTheme(panel, change));
-  const scatter = createScatter(find('.scatter'), find('.choice-panel'));
+  const scatter = createScatter(find('.scatter'), find('.holder-hint'));
 
   let lastToHolder = -Infinity;
   const table = createTable(tableHost, {

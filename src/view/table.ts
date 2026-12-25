@@ -103,7 +103,7 @@ interface Spot {
 }
 
 /** Pixel geometry for one deal at the current root size. */
-interface Geo {
+export interface Geo {
   w: number;
   holderLeft: number;
   holderTop: number;
@@ -254,12 +254,90 @@ function flip(p: Piece, delay = 0) {
   p.shadow.querySelector('.tight')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], shadowTiming);
 }
 
+export function createSlots(root: HTMLElement): HTMLElement[] {
+  return [0, 1, 2, 3].map((i) => {
+    const d = document.createElement('div');
+    d.className = 'slot';
+    d.dataset.slot = String(i);
+    root.append(d);
+    return d;
+  });
+}
+
+/** Largest stone that fits: holder row, board with its offsets and edges, the corner and the margins. */
+export function measure(root: HTMLElement, deal: Pick<Deal, 'mode' | 'positions'>): Geo {
+  const cs = getComputedStyle(root);
+  const padL = parseFloat(cs.paddingLeft);
+  const padT = parseFloat(cs.paddingTop);
+  const W = root.clientWidth - padL - parseFloat(cs.paddingRight);
+  const H = root.clientHeight - padT - parseFloat(cs.paddingBottom);
+  const classic = deal.mode === 'classic';
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [z, x, y] of deal.positions) {
+    const l = x / 2 - z * K;
+    const t = (y * RATIO) / 2 - z * K;
+    minX = Math.min(minX, l);
+    minY = Math.min(minY, t);
+    maxX = Math.max(maxX, l + 1 + E);
+    maxY = Math.max(maxY, t + RATIO + E);
+  }
+  const bw = maxX - minX;
+  const bh = maxY - minY;
+
+  const byWidth = classic ? (W - 2 * MARGIN) / bw : Math.min((W - 2 * MARGIN) / bw, (W - 2 * MARGIN) / HOLDER_WIDTH);
+  // Classic has no holder: the board takes its place, from the top of the free area down.
+  const byHeight = (band: number) => (classic ? (H - band - MARGIN) / bh : (H - band - GAP - MARGIN) / (RATIO + bh));
+  const layout = (band: number): Geo => {
+    const w = Math.min(byWidth, byHeight(band));
+    const holderTop = snap(padT + band);
+    const areaTop = classic ? padT + band : holderTop + RATIO * w + GAP;
+    const areaH = padT + H - MARGIN - areaTop;
+    return {
+      w,
+      holderLeft: snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w),
+      holderTop,
+      pitch: snap(PITCH * w),
+      boardLeft: padL + (W - bw * w) / 2 - minX * w,
+      boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
+    };
+  };
+  // The top strip stays free only where a stone would reach the menu button's corner.
+  let g = layout(MARGIN);
+  const reachesCorner = (c: Geo) =>
+    deal.positions.some(([z, x, y]) => {
+      const right = c.boardLeft + (x / 2 - z * K + 1 + E) * c.w;
+      const top = c.boardTop + ((y * RATIO) / 2 - z * K) * c.w;
+      return right > padL + W - CORNER && top < padT + CORNER;
+    });
+  if (classic ? reachesCorner(g) : padL + W / 2 + (HOLDER_WIDTH / 2) * g.w > padL + W - CORNER) g = layout(CORNER);
+  return g;
+}
+
+function holderPixel(g: Geo, slot: number): { left: number; top: number } {
+  return { left: g.holderLeft + slot * g.pitch, top: g.holderTop };
+}
+
+/** Sizes and moves the holder slots. Their visibility is up to the caller. */
+export function placeSlots(slots: readonly HTMLElement[], g: Geo) {
+  slots.forEach((d, i) => {
+    const { left, top } = holderPixel(g, i);
+    d.style.width = `${g.w}px`;
+    d.style.height = `${RATIO * g.w}px`;
+    d.style.transform = translate(left + E * g.w, top + E * g.w);
+  });
+}
+
 export function createTable(
   root: HTMLElement,
   /** time: when the finger or mouse button went up, in ms. */
   on: { tapStone(stone: number, time: number): void; tapOutside(): void },
 ): Table {
   root.classList.add('table');
+  const slots = createSlots(root);
   const els = new Map<number, Piece>();
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
@@ -269,71 +347,6 @@ export function createTable(
   let landing: Animation | null = null;
   /** When the animations of all moves so far are over. */
   let settled = 0;
-
-  const slots = [0, 1, 2, 3].map((i) => {
-    const d = document.createElement('div');
-    d.className = 'slot';
-    d.dataset.slot = String(i);
-    root.append(d);
-    return d;
-  });
-
-  /** Largest stone that fits: holder row, board with its offsets and edges, the corner and the margins. */
-  function measure(deal: Deal): Geo {
-    const cs = getComputedStyle(root);
-    const padL = parseFloat(cs.paddingLeft);
-    const padT = parseFloat(cs.paddingTop);
-    const W = root.clientWidth - padL - parseFloat(cs.paddingRight);
-    const H = root.clientHeight - padT - parseFloat(cs.paddingBottom);
-    const classic = deal.mode === 'classic';
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const [z, x, y] of deal.positions) {
-      const l = x / 2 - z * K;
-      const t = (y * RATIO) / 2 - z * K;
-      minX = Math.min(minX, l);
-      minY = Math.min(minY, t);
-      maxX = Math.max(maxX, l + 1 + E);
-      maxY = Math.max(maxY, t + RATIO + E);
-    }
-    const bw = maxX - minX;
-    const bh = maxY - minY;
-
-    const byWidth = classic ? (W - 2 * MARGIN) / bw : Math.min((W - 2 * MARGIN) / bw, (W - 2 * MARGIN) / HOLDER_WIDTH);
-    // Classic has no holder: the board takes its place, from the top of the free area down.
-    const byHeight = (band: number) => (classic ? (H - band - MARGIN) / bh : (H - band - GAP - MARGIN) / (RATIO + bh));
-    const layout = (band: number): Geo => {
-      const w = Math.min(byWidth, byHeight(band));
-      const holderTop = snap(padT + band);
-      const areaTop = classic ? padT + band : holderTop + RATIO * w + GAP;
-      const areaH = padT + H - MARGIN - areaTop;
-      return {
-        w,
-        holderLeft: snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w),
-        holderTop,
-        pitch: snap(PITCH * w),
-        boardLeft: padL + (W - bw * w) / 2 - minX * w,
-        boardTop: areaTop + (areaH - bh * w) / 2 - minY * w,
-      };
-    };
-    // The top strip stays free only where a stone would reach the menu button's corner.
-    let g = layout(MARGIN);
-    const reachesCorner = (c: Geo) =>
-      deal.positions.some(([z, x, y]) => {
-        const right = c.boardLeft + (x / 2 - z * K + 1 + E) * c.w;
-        const top = c.boardTop + ((y * RATIO) / 2 - z * K) * c.w;
-        return right > padL + W - CORNER && top < padT + CORNER;
-      });
-    if (classic ? reachesCorner(g) : padL + W / 2 + (HOLDER_WIDTH / 2) * g.w > padL + W - CORNER) g = layout(CORNER);
-    return g;
-  }
-
-  function holderPixel(g: Geo, slot: number): { left: number; top: number } {
-    return { left: g.holderLeft + slot * g.pitch, top: g.holderTop };
-  }
 
   /** Where a stone rests: always on whole device pixels. Lifted, it is half a layer higher, up and left. */
   function pixel(g: Geo, sp: Spot, lifted = false): { left: number; top: number } {
@@ -414,7 +427,7 @@ export function createTable(
     const state = shown;
     const piece = els.get(stone);
     if (!state || !piece) return;
-    const g = measure(state.deal);
+    const g = measure(root, state.deal);
     const sp = spotOf(state, stone);
     if (!sp) return;
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
@@ -431,7 +444,7 @@ export function createTable(
     peek = null;
     if (!glide) return;
     const sp = shown && spotOf(shown, p.stone);
-    if (sp) settle(p.piece, shown!, measure(shown!.deal), p.stone, sp);
+    if (sp) settle(p.piece, shown!, measure(root, shown!.deal), p.stone, sp);
     const held = (z: number): Keyframe[] => [{ zIndex: String(z), clipPath: 'none' }, { zIndex: String(z), clipPath: 'none' }];
     animate(p.piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
     style(p.piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(p.left, p.top) });
@@ -439,13 +452,8 @@ export function createTable(
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
   function positionSlots(g: Geo, classic: boolean) {
-    slots.forEach((d, i) => {
-      const { left, top } = holderPixel(g, i);
-      d.hidden = classic;
-      d.style.width = `${g.w}px`;
-      d.style.height = `${RATIO * g.w}px`;
-      d.style.transform = translate(left + E * g.w, top + E * g.w);
-    });
+    slots.forEach((d) => (d.hidden = classic));
+    placeSlots(slots, g);
   }
 
   /**
@@ -520,7 +528,7 @@ export function createTable(
   function update(next: GameState, animated: boolean, pair?: readonly [number, number]): number {
     const prev = shown;
     shown = next;
-    const g = measure(next.deal);
+    const g = measure(root, next.deal);
     const classic = next.deal.mode === 'classic';
     root.style.setProperty('--edge', `${E * g.w}px`);
     root.style.setProperty('--stone', `${g.w}px`);
@@ -741,7 +749,7 @@ export function createTable(
     flyIn() {
       const state = shown;
       if (!state) return;
-      const g = measure(state.deal);
+      const g = measure(root, state.deal);
       // Farther than any two points of the table, plus the stone's own diagonal: the stone starts off the screen whatever the direction.
       const reach = Math.hypot(root.clientWidth, root.clientHeight) + Math.hypot(1, RATIO) * g.w;
       const order = fallOrder(state);

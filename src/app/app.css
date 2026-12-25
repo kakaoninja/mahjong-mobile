@@ -70,7 +70,7 @@ a:focus-visible {
   pointer-events: auto;
 }
 
-/* The start screen: a solid card in the middle, the stones of the scatter around it. */
+/* The start screen: a solid card in the middle, over the stones of the scatter and the holder. */
 .choice {
   position: fixed;
   inset: 0;
@@ -84,29 +84,6 @@ a:focus-visible {
 
 .choice > * {
   pointer-events: auto;
-}
-
-/* Shelf mode is chosen: its four empty slots at the top, where the holder is in a game. They grow with the room above the card and stay clear of the menu button. */
-.holder-hint {
-  --slot: clamp(34px, calc((100dvh - 640px) * 0.2 + 36px), min(60px, calc((100vw - 116px) / 4.3)));
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
-  left: 50%;
-  translate: -50% 0;
-  display: flex;
-  gap: calc(var(--slot) * 0.1);
-  padding: 7px;
-  border: 1px solid rgba(246, 240, 222, 0.3);
-  border-radius: 10px;
-  background: #1f4031;
-}
-
-.holder-hint i {
-  box-sizing: border-box;
-  width: var(--slot);
-  aspect-ratio: 3 / 4;
-  border: 1px dashed rgba(246, 240, 222, 0.5);
-  border-radius: calc(var(--slot) * 0.09);
 }
 
 .choice-panel {
@@ -147,7 +124,7 @@ a:focus-visible {
   gap: 4px;
 }
 
-/* Short screens: a tighter card, so the holder still fits above it. */
+/* Short screens: a tighter card, so it covers less of the holder. */
 @media (max-height: 820px) {
   .choice-panel {
     gap: 10px;
@@ -247,16 +224,20 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-/* The background: stones that look as on the board, blurred, not tappable. */
-.scatter {
+/* The background: stones that look as on the board, blurred, not tappable. The holder is the same layer, without blur. */
+.scatter,
+.holder-hint {
   position: fixed;
   inset: 0;
   box-sizing: border-box;
   overflow: hidden;
   pointer-events: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  filter: blur(1.5px);
   --radius: calc(var(--stone) * 0.09);
+}
+
+.scatter {
+  filter: blur(1.5px);
   --edge: calc(var(--stone) * 0.09);
   --side: #b7a77f;
 }
