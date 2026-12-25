@@ -834,7 +834,7 @@ test.describe('animations', () => {
     checkFlip(samples);
   });
 
-  test('on release of a peek the stone has its normal z-index at once, before the glide ends', async ({ page }) => {
+  test('a released stone glides back over all others, then has its normal z-index again', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2, 3, 4], spread: true }));
     // Stone 1 sits at x = 4 on the bottom layer, so its normal z-index is 4 and its shadow's is -1.
     const target = stone(page, 1);
@@ -842,15 +842,18 @@ test.describe('animations', () => {
     const press = await pointerDown(page, start);
     for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
     await press.up();
-    const state = await target.evaluate((el) => ({
-      z: (el as HTMLElement).style.zIndex,
-      shadowZ: (el.previousElementSibling as HTMLElement).style.zIndex,
-      gliding: el.getAnimations().length > 0,
-    }));
-    expect(state.z).toBe('4');
-    expect(state.shadowZ).toBe('-1');
-    expect(state.gliding, 'the glide is still running').toBe(true);
-    await expect.poll(() => target.evaluate((el) => (el as HTMLElement).style.zIndex)).toBe('4');
+    const layers = () =>
+      target.evaluate((el) => ({
+        z: Number(getComputedStyle(el).zIndex),
+        shadowZ: Number(getComputedStyle(el.previousElementSibling!).zIndex),
+        others: Math.max(...[...document.querySelectorAll('.stone')].filter((o) => o !== el).map((o) => Number(getComputedStyle(o).zIndex))),
+        gliding: el.getAnimations().some((a) => a instanceof CSSTransition),
+      }));
+    const during = await layers();
+    expect(during.gliding, 'the glide is still running').toBe(true);
+    expect(during.shadowZ).toBeGreaterThan(during.others);
+    expect(during.z).toBeGreaterThan(during.shadowZ);
+    await expect.poll(layers).toMatchObject({ z: 4, shadowZ: -1, gliding: false });
   });
 
   test('after a pair is gone, there is one shadow for every stone', async ({ page }) => {

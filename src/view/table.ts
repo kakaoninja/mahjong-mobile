@@ -70,6 +70,8 @@ const FALL_DOUBLING_MS = 250;
 const HOLDER_Z = 6000;
 const LEAVING_Z = 7000;
 const PEEK_Z = 9000;
+/** A released stone glides back over all others, but under a stone that is being peeked meanwhile. */
+const RETURN_Z = PEEK_Z - 2;
 
 type Place = 'board' | 'holder';
 type Side = 'face' | 'back';
@@ -420,7 +422,7 @@ export function createTable(
     layer(piece, PEEK_Z, PEEK_Z - 1);
   }
 
-  /** Ends a peek. With glide, the stone returns to its place in its own layer; otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
@@ -428,6 +430,8 @@ export function createTable(
     if (!glide) return;
     const sp = shown && spotOf(shown, p.stone);
     if (sp) layer(p.piece, zOf(sp), shadowOf(sp));
+    const held = (z: number): Keyframe[] => [{ zIndex: String(z) }, { zIndex: String(z) }];
+    animate(p.piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
     style(p.piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(p.left, p.top) });
   }
 
