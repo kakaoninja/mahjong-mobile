@@ -282,9 +282,8 @@ const restingBoxes = (page: Page, stones: number[]) =>
     });
   }, stones);
 
-/** A rise takes 0.2 s, then the stones rest 0.05 s. Stones move 0.09 stone widths per layer, up and left. */
+/** A rise takes 0.2 s, and the stones go on at once. Stones move 0.09 stone widths per layer, up and left. */
 const RISE_MS = 200;
-const REST_MS = 50;
 const K = 0.09;
 
 test.describe('pair animation', () => {
@@ -296,7 +295,7 @@ test.describe('pair animation', () => {
     await expect.poll(() => stone(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0);
     const rest = await restingBoxes(page, [0, 1]);
     await tap(stone(page, 1));
-    const [atStart, atArrival, atRested] = await boxesAt(page, [0, 1], [0, RISE_MS, RISE_MS + REST_MS]);
+    const [atStart, atArrival] = await boxesAt(page, [0, 1], [0, RISE_MS]);
     const w = rest[0].w;
     // Layers each stone rises from where it rests: stone 0 from half a layer up, stone 1 from its layer.
     const layersUp = [1.5, 1];
@@ -304,7 +303,6 @@ test.describe('pair animation', () => {
       expect(Math.abs(atStart[i].x - rest[i].x), `stone ${i} at rest at 0 ms`).toBeLessThan(1.5);
       expect(Math.abs(atArrival[i].x - rest[i].x + layers * K * w), `stone ${i}: x shift is one layer per layer, no sideways part`).toBeLessThan(1.5);
       expect(Math.abs(atArrival[i].y - rest[i].y + layers * K * w), `stone ${i}: y shift is one layer per layer`).toBeLessThan(1.5);
-      expect(Math.abs(atRested[i].x - atArrival[i].x) + Math.abs(atRested[i].y - atArrival[i].y), `stone ${i} rests`).toBeLessThan(1.5);
     }
   });
 
@@ -316,9 +314,9 @@ test.describe('pair animation', () => {
     const frames = await boxesAt(page, [0, 1], times);
     const gap = frames.map(([a, b]) => (b.x - (a.x + a.w)) / a.w);
     const offset = frames.map(([a, b]) => Math.abs(b.y - a.y));
-    const apartWindow = times.flatMap((t, i) => (t > RISE_MS + REST_MS && t < RISE_MS + REST_MS + 200 ? [gap[i]] : []));
+    const apartWindow = times.flatMap((t, i) => (t > RISE_MS && t < RISE_MS + 200 ? [gap[i]] : []));
     expect(Math.max(...apartWindow), 'the stones move apart first').toBeGreaterThan(0.35);
-    const contact = times.findIndex((t, i) => t > RISE_MS + REST_MS + 200 && gap[i] <= 0.02);
+    const contact = times.findIndex((t, i) => t > RISE_MS + 200 && gap[i] <= 0.02);
     expect(contact, 'then they touch again').toBeGreaterThan(-1);
     expect(offset[contact], 'at the same height').toBeLessThan(1);
     expect(gap[contact + 60], 'and bounce apart after 300 ms').toBeCloseTo(0.2, 1);
@@ -332,10 +330,36 @@ test.describe('pair animation', () => {
     const frames = await boxesAt(page, [0, 1], times);
     const gap = frames.map(([a, b]) => (b.y - (a.y + a.h)) / a.w);
     const side = frames.map(([a, b]) => Math.abs(b.x - a.x));
-    const apartWindow = times.flatMap((t, i) => (t > RISE_MS + REST_MS && t < RISE_MS + REST_MS + 200 ? [gap[i]] : []));
+    const apartWindow = times.flatMap((t, i) => (t > RISE_MS && t < RISE_MS + 200 ? [gap[i]] : []));
     expect(Math.max(...apartWindow), 'the stones move apart first').toBeGreaterThan(0.35);
-    const contact = times.findIndex((t, i) => t > RISE_MS + REST_MS + 200 && gap[i] <= 0.02);
+    const contact = times.findIndex((t, i) => t > RISE_MS + 200 && gap[i] <= 0.02);
     expect(contact, 'then they touch again').toBeGreaterThan(-1);
     expect(side[contact], 'at the same x').toBeLessThan(1);
+  });
+
+  test('a diagonal pair meets at the same height, bounces off sideways, and keeps its vertical way', async ({ page }) => {
+    // Stone 0 is high and to the left, stone 1 low and to the right: the sideways way is the longer one, so they clank side by side.
+    await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [0, 8, 2]]));
+    await tap(stone(page, 0));
+    await tap(stone(page, 1));
+    const times = Array.from({ length: 201 }, (_, i) => i * 5);
+    const frames = await boxesAt(page, [0, 1], times);
+    const gap = frames.map(([a, b]) => (b.x - (a.x + a.w)) / a.w);
+    const contact = times.findIndex((t, i) => t > RISE_MS && gap[i] <= 0.02);
+    expect(contact, 'they touch').toBeGreaterThan(-1);
+    const [before, touch, after] = [contact - 20, contact, contact + 40].map((i) => frames[i]);
+    // Before the clank stone 0 moves down and stone 1 up; after it they keep going that way while they move apart sideways.
+    expect(touch[0].y - before[0].y, 'stone 0 comes down').toBeGreaterThan(0);
+    expect(touch[1].y - before[1].y, 'stone 1 comes up').toBeLessThan(0);
+    expect(after[0].x, 'stone 0 bounces off to the left').toBeLessThan(touch[0].x);
+    expect(after[1].x, 'stone 1 bounces off to the right').toBeGreaterThan(touch[1].x);
+    expect(after[0].y - touch[0].y, 'stone 0 goes on down').toBeGreaterThan(0);
+    expect(after[1].y - touch[1].y, 'stone 1 goes on up').toBeLessThan(0);
+    // Each stone moves CLANK_GAP / 2 times the strength. The way here (3.3 widths) is not the longest this board allows (4 widths),
+    // so the strength is a little under 2x: about 0.19 stone widths each.
+    for (const i of [0, 1]) {
+      const moved = Math.hypot(after[i].x - touch[i].x, after[i].y - touch[i].y) / touch[i].w;
+      expect(moved, `stone ${i} bounces about 0.2 stone widths`).toBeCloseTo(0.2, 1);
+    }
   });
 });

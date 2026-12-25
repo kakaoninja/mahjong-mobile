@@ -230,9 +230,9 @@ test.describe('play on a hand-made board', () => {
       expect(touch.gap).toBeCloseTo(0, 2);
       for (const o of touch.opacity) expect(o).toBeCloseTo(1, 2);
       const bounce = await at(touchMs + 150);
-      // Both ease out: halfway through the time, 68% of the way and of the fade are done.
+      // The bounce eases out: halfway through the time, 68% of the way is done. The fade eases in: only 32% is done.
       expect(bounce.gap).toBeCloseTo(0.2 * 0.68, 2);
-      for (const o of bounce.opacity) expect(o).toBeCloseTo(1 - 0.68, 1);
+      for (const o of bounce.opacity) expect(o).toBeCloseTo(1 - 0.32, 1);
       expect((await at(touchMs + 299)).gap).toBeCloseTo(0.2, 2);
     });
   }

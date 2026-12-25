@@ -200,7 +200,7 @@ From top to bottom:
   0.12 s times the square root of the way in stone widths.
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
   Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
-  The others settle with a soft ease-out; only the way to the clank speeds up. The bounce and the fade share the same, gentler ease-out.
+  The others settle with a soft ease-out; only the way to the clank speeds up. The bounce has a gentler ease-out, the fade eases in (in every mode).
   A released stone glides back above all other stones and drops into its own layer when it arrives. The animations never block the next tap.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
@@ -226,10 +226,11 @@ It comes down again when it is deselected or has turned back. In Shelf mode a fl
 1. Upside-down stones that still need to flip lift and flip where they lie.
 2. Both stones rise to one layer above the highest layer now on the board. They start and arrive together, also from different layers. 0.2 s.
    **Rule: rising is only straight up**, with no movement towards the partner. As everywhere on the board, one layer up is drawn as a small shift up and left.
-3. They rest there for 0.05 s.
-4. Only now, and only if they are too close for a visible clank, they move slightly apart. *(default: until the facing edges are 0.4 stone widths apart)*
-5. They speed up towards each other and clank at the midpoint between them. A longer way takes longer, but less than in proportion.
-6. Same clank, bounce and fade as in Shelf mode.
+3. Only if they are too close for a visible clank, they move slightly apart. *(default: until the facing edges are 0.4 stone widths apart)*
+4. They speed up towards each other evenly and clank at the midpoint between them. A longer way takes longer, but less than in proportion:
+   short ways accelerate harder than long ones.
+5. They bounce off as from a mirror: the movement towards each other reverses, the movement along the touching edges continues.
+   The bounce is 1x as far as in Shelf mode for the slowest clank, up to 2x for the fastest the board allows. The fade is as in Shelf mode.
 
 **Which edges touch** is calculated for each pair:
 
