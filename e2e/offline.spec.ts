@@ -110,7 +110,7 @@ async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extrem
 
 /** Every stone has its face image. Each one must have really loaded and have an intrinsic size. */
 async function expectFacesLoaded(page: Page, game: GameState) {
-  const faces = page.locator('.stone img');
+  const faces = page.locator('.table-host .stone img');
   await expect(faces).toHaveCount(game.deal.faces.length);
   for (const face of await faces.all()) {
     await expect
@@ -205,7 +205,7 @@ test.describe('installed app', () => {
     // All seven backs: the artwork of five of them is an image, which must really load. The other two are drawn in CSS.
     await offline.evaluate(() => localStorage.removeItem('mahjong.game'));
     await offline.reload();
-    const backs = await offline.getByRole('radio').all();
+    const backs = await offline.locator('.choice .backs').getByRole('radio').all();
     expect(backs).toHaveLength(7);
     let images = 0;
     for (const back of backs) {

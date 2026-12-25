@@ -168,7 +168,10 @@ From top to bottom:
 1. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
    Each is centred together with its visible side, so the space around it is even. Each has an accessible name for screen readers. *(default)*
 2. The switch "Backface padding".
-3. Only on the start screen: the switch "Riichi stones", off at first. It belongs to a game, so a running game keeps its stones.
+3. Only on the start screen, after a small gap: the stone sets, one row of 5 different random faces each, Traditional above Riichi.
+   Tapping a row selects its set; the chosen row is outlined. The Traditional row always has a flower or a season.
+   New faces appear every time the start screen opens. *(default)* The blank white dragon is never shown.
+   The set belongs to a game, so a running game keeps its stones.
 
 - Nothing in it is greyed out, hidden or moved when upside-down stones are off.
 
@@ -244,7 +247,7 @@ They never clank on top of each other. The animations never block the next tap.
 
 ### Stone sets
 
-A new game uses the set chosen on the start screen: Traditional, or Riichi with the switch "Riichi stones".
+A new game uses the set chosen on the start screen: Traditional (at first) or Riichi.
 A running game and its "Try again" keep their set.
 
 - **Riichi stones:** the faces of FluffyStuff/riichi-mahjong-tiles.

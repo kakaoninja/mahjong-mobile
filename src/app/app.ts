@@ -102,6 +102,7 @@ export function startApp(app: HTMLElement): void {
       table.show(game);
       if (game.status !== 'playing') showResult();
     } else {
+      start.open();
       scatter.place(settings);
     }
   }
