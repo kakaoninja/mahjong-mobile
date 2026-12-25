@@ -80,6 +80,29 @@ a:focus-visible {
   pointer-events: auto;
 }
 
+/* Shelf mode is chosen: its four empty slots at the top, where the holder is in a game. They grow with the room above the card and stay clear of the menu button. */
+.holder-hint {
+  --slot: clamp(34px, calc((100dvh - 640px) * 0.2 + 36px), min(60px, calc((100vw - 116px) / 4.3)));
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: calc(var(--slot) * 0.1);
+  padding: 7px;
+  border: 1px solid rgba(246, 240, 222, 0.3);
+  border-radius: 10px;
+  background: #1f4031;
+}
+
+.holder-hint i {
+  box-sizing: border-box;
+  width: var(--slot);
+  aspect-ratio: 3 / 4;
+  border: 1px dashed rgba(246, 240, 222, 0.5);
+  border-radius: calc(var(--slot) * 0.09);
+}
+
 .choice-panel {
   display: grid;
   justify-items: start;

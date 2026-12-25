@@ -158,6 +158,7 @@ From top to bottom:
 4. The switch "Upside-down stones".
 5. The theme controls, always shown.
 
+- While Shelf mode is chosen, the four empty slots of the holder show at the top of the screen. They are only a sign and cannot be tapped.
 - Switches are aligned left. The switch itself never moves when its text changes.
 - Nothing scrolls, at phone size and on desktop.
 

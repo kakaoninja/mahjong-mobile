@@ -11,9 +11,12 @@ const LAYER_WEIGHTS = [0.6, 0.3, 0.1];
 /** One stone in this many turns when upside-down stones are on. Counted, not drawn by chance: with 20 stones chance strays far from a third. */
 const TURN_EVERY = 3;
 /** Most of a stone's area that may lie under the controls. */
-const CARD_SHARE = 0.4;
+const CARD_SHARE = 0.5;
 /** Tries per stone before it is left out. */
 const TRIES = 60;
+/** A scatter with fewer stones than this is tried again, a few times: early stones can take the room of later ones. The fullest one is kept. */
+const ENOUGH = 18;
+const SCATTERS = 6;
 /** Least gap between two stones of one layer, in stone widths. */
 const GAP = 0.1;
 /** A stone above the bottom layer covers this share of one stone below, at least, and at most. */
@@ -202,7 +205,11 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     container.hidden = false;
     removePieces();
     last = settings;
-    spots = sample(geometry());
+    const g = geometry();
+    for (let i = 0; i < SCATTERS && spots.length < ENOUGH; i++) {
+      const next = sample(g);
+      if (next.length > spots.length) spots = next;
+    }
     pieces = spots.map((_, i) => {
       const p = createPiece(i, faceUrls.riichi[0], 'face');
       container.append(p.shadow, p.el);

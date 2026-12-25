@@ -80,6 +80,29 @@ test.describe('start screen', () => {
     expect(await shelf.locator('.track').boundingBox()).toEqual(before);
   });
 
+  test('the holder shows at the top only in Shelf mode, clear of the card and the menu button, and moves no stone', async ({ page }) => {
+    for (const height of [640, 844]) {
+      await page.setViewportSize({ width: 360, height });
+      await page.goto('./');
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      const holder = page.locator('.holder-hint');
+      await expect(modeSwitch(page)).toHaveText(/Classic mode/);
+      await expect(holder).toBeHidden();
+      const stones = await scatterBoxes(page);
+      await modeSwitch(page).click();
+      await expect(holder).toBeVisible();
+      expect(await scatterBoxes(page)).toEqual(stones);
+      const box = (await holder.boundingBox())!;
+      const panel = (await page.locator('.choice-panel').boundingBox())!;
+      const button = (await page.locator('.menu-button').boundingBox())!;
+      expect(Math.abs(box.x + box.width / 2 - 180)).toBeLessThanOrEqual(1);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(panel.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(button.x);
+    }
+  });
+
   test('settings survive a reload, including the back and padding on the start card', async ({ page }) => {
     await open(page);
     await page.locator('.switch', { hasText: 'Classic mode' }).click();
