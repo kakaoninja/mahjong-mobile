@@ -86,22 +86,20 @@ export function seedGame(seed: Seed): GameState {
 }
 
 /**
- * Opens the app. With a game, it is saved first and the app reloads, so it starts from that game.
- * `settings` are saved before the app starts, as raw values: a fresh browser is a new player (Classic, Traditional).
+ * Opens the app. A game, statistics and settings are saved first, from an image of the same site, so the app loads only once.
+ * `settings` are raw values: a fresh browser is a new player (Classic, Traditional).
  */
 export async function open(page: Page, game?: GameState, stats?: object, settings: Readonly<Record<string, string>> = {}) {
-  await page.goto('./');
-  if (game || stats || Object.keys(settings).length > 0) {
-    await page.evaluate(
-      ([gameKey, gameJson, statsKey, statsJson, settings]) => {
-        if (gameJson) localStorage.setItem(gameKey, gameJson);
-        if (statsJson) localStorage.setItem(statsKey, statsJson);
-        for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
-      },
-      [GAME_KEY, game ? JSON.stringify(game) : '', STATS_KEY, stats ? JSON.stringify(stats) : '', settings] as const,
-    );
-    await page.reload();
+  const entries = { ...settings };
+  if (game) entries[GAME_KEY] = JSON.stringify(game);
+  if (stats) entries[STATS_KEY] = JSON.stringify(stats);
+  if (Object.keys(entries).length > 0) {
+    await page.goto('./icon.svg');
+    await page.evaluate((entries) => {
+      for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+    }, entries);
   }
+  await page.goto('./');
 }
 
 /** Opens the app as an existing player: Shelf mode. */

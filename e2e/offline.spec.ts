@@ -11,6 +11,10 @@ import { readGame, recordPointerUp, snapshot, stone, tap, waitLanded } from './h
 // These tests run against the production build: `npm run build` first.
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const MOUNT = '/mahjong-mobile/';
+
+// The only tests that need the service worker, see playwright.config.ts.
+test.use({ serviceWorkers: 'allow' });
+
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
@@ -112,11 +116,14 @@ async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extrem
 async function expectFacesLoaded(page: Page, game: GameState) {
   const faces = page.locator('.stone img');
   await expect(faces).toHaveCount(game.deal.faces.length);
-  for (const face of await faces.all()) {
-    await expect
-      .poll(() => face.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && el.naturalHeight > 0))
-      .toBe(true);
-  }
+  // All in one call: a round trip for each of up to 144 stones takes seconds.
+  await expect
+    .poll(() =>
+      faces.evaluateAll((els) =>
+        (els as HTMLImageElement[]).filter((el) => !(el.complete && el.naturalWidth > 0 && el.naturalHeight > 0)).map((el) => el.src),
+      ),
+    )
+    .toEqual([]);
 }
 
 /** Taps free face-up stones from the saved game. Each tap changes the saved game. */
