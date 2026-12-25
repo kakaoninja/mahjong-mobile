@@ -30,7 +30,6 @@ export function createStart(choice: HTMLElement, actions: StartActions): Start {
   function sync(s: Settings) {
     box('mode').checked = s.mode === 'classic';
     box('upsideDown').checked = s.upsideDown;
-    find<HTMLElement>('.holder-hint').hidden = s.mode !== 'shelf';
     textOf('mode').textContent = s.mode === 'classic' ? 'Classic mode' : 'Shelf mode';
   }
 

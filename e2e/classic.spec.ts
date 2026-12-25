@@ -37,8 +37,8 @@ function withPositions(game: GameState, positions: Position[]): GameState {
 test.describe('board without a holder', () => {
   test('no holder slot is shown, and no stone goes to a holder', async ({ page }) => {
     await open(page, classic({ faces: [0, 1, 2] }));
-    await expect(page.locator('.slot')).toHaveCount(4);
-    for (const slot of await page.locator('.slot').all()) await expect(slot).toBeHidden();
+    await expect(page.locator('.table-host .slot')).toHaveCount(4);
+    for (const slot of await page.locator('.table-host .slot').all()) await expect(slot).toBeHidden();
     await tap(stone(page, 0));
     await expect(holderStones(page)).toHaveCount(0);
     expect((await readGame(page))?.holder).toEqual([]);

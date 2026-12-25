@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test';
-import { expect, liveStones, open, readGame, readStats, seedGame, tap, tapAt, test } from './helpers';
+import type { Locator, Page } from '@playwright/test';
+import { expect, liveStones, open, openShelf, readGame, readStats, seedGame, tap, tapAt, test } from './helpers';
 
 /** The start card, with its levels, switches and back choice. */
 const card = (page: Page) => page.locator('.choice');
@@ -80,27 +80,59 @@ test.describe('start screen', () => {
     expect(await shelf.locator('.track').boundingBox()).toEqual(before);
   });
 
-  test('the holder shows at the top only in Shelf mode, clear of the card and the menu button, and moves no stone', async ({ page }) => {
+  test('the holder shows at the top only in Shelf mode, centred, clear of the menu button', async ({ page }) => {
     for (const height of [640, 844]) {
       await page.setViewportSize({ width: 360, height });
       await page.goto('./');
       await page.evaluate(() => localStorage.clear());
       await page.reload();
-      const holder = page.locator('.holder-hint');
+      const slots = page.locator('.holder-hint .slot');
       await expect(modeSwitch(page)).toHaveText(/Classic mode/);
-      await expect(holder).toBeHidden();
-      const stones = await scatterBoxes(page);
+      for (let i = 0; i < 4; i++) await expect(slots.nth(i)).toBeHidden();
       await modeSwitch(page).click();
-      await expect(holder).toBeVisible();
-      expect(await scatterBoxes(page)).toEqual(stones);
-      const box = (await holder.boundingBox())!;
-      const panel = (await page.locator('.choice-panel').boundingBox())!;
+      await expect(slots).toHaveCount(4);
+      for (let i = 0; i < 4; i++) await expect(slots.nth(i)).toBeVisible();
+      const boxes = (await Promise.all([0, 1, 2, 3].map((i) => slots.nth(i).boundingBox()))).map((b) => b!);
       const button = (await page.locator('.menu-button').boundingBox())!;
-      expect(Math.abs(box.x + box.width / 2 - 180)).toBeLessThanOrEqual(1);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(panel.y);
-      expect(box.x + box.width).toBeLessThanOrEqual(button.x);
+      const left = boxes[0].x;
+      const right = boxes[3].x + boxes[3].width;
+      // The slots are shifted by one stone edge to the right and down, so the row is off the centre by that edge.
+      expect(Math.abs((left + right) / 2 - 180)).toBeLessThanOrEqual(0.09 * boxes[0].width + 1);
+      expect(Math.min(...boxes.map((b) => b.y))).toBeGreaterThanOrEqual(0);
+      // Left of the button, or below it: the row is moved down where it would reach the button's corner, as in a game.
+      const top = Math.min(...boxes.map((b) => b.y));
+      expect(right <= button.x || top >= button.y + button.height).toBe(true);
     }
+  });
+
+  test('the holder slots look as the slots of a game, and all stones lie below them', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openShelf(page);
+    const style = (locator: Locator) =>
+      locator.first().evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { border: cs.border, background: cs.backgroundColor };
+      });
+    const holderSlot = await style(page.locator('.holder-hint .slot'));
+    await openShelf(page, seedGame({ faces: [1, 2] }));
+    await expect(page.locator('.table-host .slot').first()).toBeVisible();
+    expect(holderSlot).toEqual(await style(page.locator('.table-host .slot')));
+  });
+
+  test('in Shelf mode all stones lie below the holder, and each mode switch scatters them again', async ({ page }) => {
+    await open(page);
+    await modeSwitch(page).click();
+    const slots = page.locator('.holder-hint .slot');
+    const boxes = await Promise.all([0, 1, 2, 3].map((i) => slots.nth(i).boundingBox()));
+    const bottom = Math.max(...boxes.map((b) => b!.y + b!.height));
+    const shelf = await scatterBoxes(page);
+    expect(shelf.length).toBeGreaterThan(0);
+    for (const [, y] of shelf) expect(y).toBeGreaterThanOrEqual(bottom);
+    await modeSwitch(page).click();
+    const classic = await scatterBoxes(page);
+    expect(classic).not.toEqual(shelf);
+    await modeSwitch(page).click();
+    expect(await scatterBoxes(page)).not.toEqual(classic);
   });
 
   test('settings survive a reload, including the back and padding on the start card', async ({ page }) => {
@@ -198,6 +230,22 @@ test.describe('background stones', () => {
       expect(x + w).toBeLessThanOrEqual(page.viewportSize()!.width);
       expect(y + h).toBeLessThanOrEqual(page.viewportSize()!.height);
     }
+  });
+
+  test('stones may lie behind the start card', async ({ page }) => {
+    await open(page);
+    const inside = async () => {
+      const panel = (await page.locator('.choice-panel').boundingBox())!;
+      return (await scatterBoxes(page)).some(
+        ([x, y, w, h]) => x >= panel.x && y >= panel.y && x + w <= panel.x + panel.width && y + h <= panel.y + panel.height,
+      );
+    };
+    let seen = false;
+    for (let i = 0; i < 5 && !seen; i++) {
+      await page.reload();
+      seen = await inside();
+    }
+    expect(seen).toBe(true);
   });
 
   test('theme changes keep every stone where it is', async ({ page }) => {

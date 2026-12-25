@@ -1,5 +1,7 @@
 import { faceUrls } from '../art/faces';
+import { createSlots, measure, placeSlots } from '../view/table';
 import { E, K, RATIO, type Piece, createPiece, drop, layer, snap, style, translate } from '../view/stone';
+import type { Deal } from '../game/types';
 import type { Settings } from './storage';
 
 /** Stones on the start screen. */
@@ -10,8 +12,6 @@ const MARGIN = 24;
 const LAYER_WEIGHTS = [0.6, 0.3, 0.1];
 /** One stone in this many turns when upside-down stones are on. Counted, not drawn by chance: with 20 stones chance strays far from a third. */
 const TURN_EVERY = 3;
-/** Most of a stone's area that may lie under the controls. */
-const CARD_SHARE = 0.5;
 /** Tries per stone before it is left out. */
 const TRIES = 60;
 /** A scatter with fewer stones than this is tried again, a few times: early stones can take the room of later ones. The fullest one is kept. */
@@ -21,6 +21,14 @@ const SCATTERS = 6;
 const GAP = 0.1;
 /** A stone above the bottom layer covers this share of one stone below, at least, and at most. */
 const PARTLY = [0.1, 0.9];
+/**
+ * The holder, as a full 5 x 7 board draws it: its two opposite corner stones, as [z, x, y]. The level is not chosen yet,
+ * so the holder is the one of Easy to Extreme, which all share this size.
+ */
+const BOARD: Deal['positions'] = [
+  [0, 0, 0],
+  [0, 8, 12],
+];
 
 /** Where a stone is, as fractions of the free area, so that it stays inside on any screen size. */
 interface Spot {
@@ -51,7 +59,7 @@ interface Rect {
 }
 
 export interface Scatter {
-  /** Shows a new random scatter. */
+  /** Shows a new random scatter, and the holder if the mode is Shelf. */
   place(settings: Settings): void;
   /** Shows the faces, sides of the stones as the settings say. */
   update(settings: Settings): void;
@@ -61,25 +69,33 @@ export interface Scatter {
 /**
  * The stones behind the start screen. They look like the board, are straight, still and not tappable.
  * Each stone keeps its place and face; the settings only change the faces and the sides.
+ * The holder is the row of four empty slots above the stones in Shelf mode. It is not tappable either.
  */
-export function createScatter(container: HTMLElement, card: HTMLElement): Scatter {
+export function createScatter(container: HTMLElement, holder: HTMLElement): Scatter {
   let spots: Spot[] = [];
   let pieces: Piece[] = [];
   let last: Settings | null = null;
+  const holderSlots = createSlots(holder);
+
+  /** The holder's geometry, measured as for a board. */
+  const holderGeometry = () => measure(container, { mode: 'shelf', positions: BOARD });
 
   function geometry(): Geo {
     const cs = getComputedStyle(container);
     const padL = parseFloat(cs.paddingLeft);
-    const padT = parseFloat(cs.paddingTop);
+    const padB = parseFloat(cs.paddingBottom);
     const W = container.clientWidth - padL - parseFloat(cs.paddingRight);
-    const H = container.clientHeight - padT - parseFloat(cs.paddingBottom);
+    // In Shelf the stones lie below the holder; in Classic the whole height is free.
+    const h = holderGeometry();
+    const top = last?.mode === 'shelf' ? h.holderTop + (RATIO + E) * h.w : parseFloat(cs.paddingTop);
+    const H = container.clientHeight - padB - top;
     const w = Math.min(72, Math.max(44, Math.min(W, H) * 0.15));
     // The top layer is drawn up and left by two layers' shift: the free area starts that much inside.
     const lift = 2 * K * w;
     return {
       w,
       x0: padL + MARGIN + lift,
-      y0: padT + MARGIN + lift,
+      y0: top + MARGIN + lift,
       fw: W - 2 * MARGIN - lift - w * (1 + E),
       fh: H - 2 * MARGIN - lift - w * (RATIO + E),
     };
@@ -90,9 +106,6 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     const shift = s.z * K * g.w;
     return { x: g.x0 + s.fx * g.fw - shift, y: g.y0 + s.fy * g.fh - shift, w: g.w, h: RATIO * g.w };
   }
-
-  /** The body with its visible edge on the right and bottom. */
-  const visible = (r: Rect, g: Geo): Rect => ({ x: r.x, y: r.y, w: r.w + E * g.w, h: r.h + E * g.w });
 
   function overlap(a: Rect, b: Rect): number {
     const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
@@ -149,31 +162,17 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     return { fx, fy, z, r, turn };
   }
 
-  /** Share of the stone's visible area under the controls. */
-  function underCard(s: Spot, g: Geo, rect: Rect): number {
-    const v = visible(body(s, g), g);
-    return overlap(v, rect) / (v.w * v.h);
-  }
-
+  /** Each stone takes the first candidate that fits; a stone that finds none within TRIES is left out. */
   function sample(g: Geo): Spot[] {
-    const c = container.getBoundingClientRect();
-    const k = card.getBoundingClientRect();
-    const rect = { x: k.left - c.left, y: k.top - c.top, w: k.width, h: k.height };
     const list: Spot[] = [];
     for (let stone = 0; stone < COUNT; stone++) {
-      let best: Spot | null = null;
-      let bestShare = Infinity;
       for (let t = 0; t < TRIES; t++) {
         const cand = candidate(list, g);
-        if (!cand || !fits([...list, cand], g)) continue;
-        const share = underCard(cand, g, rect);
-        if (share < bestShare) {
-          best = cand;
-          bestShare = share;
+        if (cand && fits([...list, cand], g)) {
+          list.push(cand);
+          break;
         }
-        if (share === 0) break;
       }
-      if (best && bestShare <= CARD_SHARE) list.push(best);
     }
     return list;
   }
@@ -183,10 +182,13 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     return urls[Math.floor(s.r * urls.length)];
   }
 
-  /** Puts the stones where their spots say, with the sizes of the current screen. */
+  /** Puts the stones where their spots say, and the holder, with the sizes of the current screen. */
   function render() {
     const g = geometry();
     container.style.setProperty('--stone', `${g.w}px`);
+    const h = holderGeometry();
+    holder.style.setProperty('--stone', `${h.w}px`);
+    placeSlots(holderSlots, h);
     spots.forEach((s, i) => {
       const p = pieces[i];
       const b = body(s, g);
@@ -203,6 +205,7 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
 
   function build(settings: Settings) {
     container.hidden = false;
+    holder.hidden = settings.mode !== 'shelf';
     removePieces();
     last = settings;
     const g = geometry();
@@ -228,10 +231,10 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     });
   }
 
-  /** After a resize the stones keep their places if they still fit; otherwise they are placed again. */
+  /** After a resize the holder is placed again; the stones keep their places if they still fit, otherwise they are scattered again. */
   function fit() {
-    if (!last || spots.length === 0) return;
-    if (fits(spots, geometry())) render();
+    if (!last) return;
+    if (spots.length === 0 || fits(spots, geometry())) render();
     else build(last);
   }
 
@@ -243,6 +246,7 @@ export function createScatter(container: HTMLElement, card: HTMLElement): Scatte
     hide() {
       removePieces();
       container.hidden = true;
+      holder.hidden = true;
     },
   };
 }
