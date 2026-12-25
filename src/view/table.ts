@@ -41,29 +41,39 @@ const FLIP_EASE = 'ease-out';
 /** A glide takes longer for a longer way, but less than in proportion: ms for one stone width, times the square root of the widths. */
 const GLIDE_MS = 120;
 const glideTime = (from: Pixel, to: Pixel, g: Geo) => GLIDE_MS * Math.sqrt(Math.hypot(to.left - from.left, to.top - from.top) / g.w);
-/** Both stones of a pair rest this long in their slots before they clank. */
+/** Shelf: both stones of a pair rest this long in their slots before they clank. */
 const HOLD_MS = 50;
-/** A pair speeds up until it touches, so that it clanks. */
+/** Shelf: a pair speeds up until it touches, so that it clanks. */
 const CLANK_EASE = 'cubic-bezier(0.55, 0, 1, 0.45)';
-/** After the clank, the way apart and the fade share one gentle ease-out. With EASE the stones would jump apart and be gone at once. */
+/** Classic: the approach speeds up at a constant rate (t squared), so that it clanks. */
+const APPROACH_EASE = 'cubic-bezier(0.333, 0, 0.667, 0.333)';
+/** After the clank, the stones bounce off with a gentle ease-out. With EASE they would jump apart and be gone at once. */
 const BOUNCE_EASE = 'ease-out';
+/** The fade eases in, so the stones stay visible as they bounce, then go. In every mode. */
+const FADE_EASE = 'ease-in';
 /** A stone turns over faster than the other animations. */
 const FLIP_MS = 200;
 /** A pair always moves together at the same speed, so the time follows from the distance: MS from the first to the last slot, less for nearer slots. */
 const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * PITCH - 1);
-/** Gap between the two stones after the clank, in stone widths. */
+/** Gap between the two stones after the clank, in stone widths. Each stone bounces off by half of it: Classic scales this from 1x to 2x (see clankPlan). */
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
 /** Classic: a lifted stone is drawn above the stones of its own layer that it covers. */
 const LIFT_Z = 500;
-/** Classic: a removed pair rises to one layer above the board in this time, and rests HOLD_MS there. */
+/** Classic: a removed pair rises to one layer above the board in this time. */
 const RISE_MS = 200;
 /** Classic: two stones closer than this (edge to edge, in stone widths) move apart first, in APART_MS. */
 const APART_GAP = 0.4;
 const APART_MS = 120;
-/** Classic: the clank takes the time of Shelf for this gap (2.3 widths take MS), and less than in proportion for longer ones. */
+/** Classic: the approach over this way takes MS (see approachTime). */
 const CLANK_REF_GAP = 2.3;
+/**
+ * Classic: time of the approach over a way, in stone widths. It grows as the power 2/3 of the way, where equal acceleration would give
+ * the square root: a short way is accelerated harder than a long one. The way of CLANK_REF_GAP takes MS.
+ */
+const approachTime = (way: number) => MS * (way / CLANK_REF_GAP) ** (2 / 3);
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 /** Every stone falls the same way: a clear ease-in (t cubed), over the same distance and time. */
 const FALL_MS = 800;
 const FALL_EASE = 'cubic-bezier(0.333, 0, 0.667, 0)';
@@ -355,7 +365,7 @@ export function createTable(
     const at = (ms: number) => ms / total;
     const way: Keyframe[] = steps.map((s) => ({ offset: at(s.ms), transform: translate(s.left, s.top), easing: s.easing }));
     const options: KeyframeAnimationOptions = { duration: total, fill: 'forwards' };
-    const end: Keyframe[] = [{ offset: at(contact), opacity: 1, easing: BOUNCE_EASE }, { opacity: 0 }];
+    const end: Keyframe[] = [{ offset: at(contact), opacity: 1, easing: FADE_EASE }, { opacity: 0 }];
     p.el.animate([{ opacity: 1 }, ...end], options);
     p.shadow.animate([{ opacity: 1 }, { offset: at(startMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
     high.animate([{ opacity: 0 }, { offset: at(startMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
@@ -406,9 +416,11 @@ export function createTable(
   }
 
   /**
-   * Classic: the way of a removed pair. Both rise straight up to one layer above the highest stone on the board, rest, move apart
-   * if their facing edges are closer than APART_GAP, then speed up and clank at their midpoint, bouncing off as in Shelf.
+   * Classic: the way of a removed pair. Both rise straight up to one layer above the highest stone on the board, move apart
+   * if their facing edges are closer than APART_GAP, then speed up at a constant rate and clank at their midpoint.
    * The clank axis is the longer one: sideways for side-by-side stones, vertical for stones above each other.
+   * The bounce is mirrored at the touching edges: the movement along the clank axis reverses, the movement across it continues.
+   * It is 1x as strong as in Shelf for the slowest clank on this board, and 2x for the fastest.
    */
   function clankPlan(prev: GameState, pair: readonly [number, number], g: Geo, flipping: boolean) {
     const top = Math.max(...prev.deal.positions.map(([z], s) => (prev.gone[s] ? -1 : z)));
@@ -430,12 +442,25 @@ export function createTable(
     const apartBy = apart ? (APART_GAP - gap) / 2 : 0;
     const mid = (along(a) + along(b)) / 2;
     const crossMid = (across(a) + across(b)) / 2;
-    const clankMs = MS * Math.sqrt(Math.max(gap, APART_GAP) / CLANK_REF_GAP);
+    const closing = Math.max(gap, APART_GAP);
+    const way = Math.hypot(closing, across(a) - across(b));
+    const clankMs = approachTime(way);
+
+    // The bounce strength: 1x for the shortest way, 2x for the longest the board allows, linear in the impact speed between them.
+    // All stones count, also gone ones, so the strength stays the same during a game.
+    const xs = prev.deal.positions.map(([, x]) => x);
+    const ys = prev.deal.positions.map(([, , y]) => y);
+    const spanX = (Math.max(...xs) - Math.min(...xs)) / 2;
+    const spanY = ((Math.max(...ys) - Math.min(...ys)) * RATIO) / 2;
+    const longest = Math.max(Math.hypot(Math.max(spanX - 1, 0), spanY), Math.hypot(spanX, Math.max(spanY - RATIO, 0)));
+    const speed = (w: number) => w / approachTime(w);
+    const slowest = speed(APART_GAP);
+    const fastest = speed(longest);
+    const strength = fastest > slowest ? 1 + clamp01((speed(way) - slowest) / (fastest - slowest)) : 1;
 
     const start = flipping ? LIFT_MS + FLIP_MS : 0;
     const arrival = start + RISE_MS;
-    const meetFrom = arrival + HOLD_MS;
-    const approachFrom = meetFrom + (apart ? APART_MS : 0);
+    const approachFrom = arrival + (apart ? APART_MS : 0);
     const contact = approachFrom + clankMs;
     const total = contact + MS;
 
@@ -445,11 +470,14 @@ export function createTable(
       const steps = [stepAt(0, from, turns ? EASE : IN_OUT_EASE)];
       if (turns) steps.push(stepAt(LIFT_MS, lift, IN_OUT_EASE));
       if (start > 0) steps.push(stepAt(start, turns ? lift : from, IN_OUT_EASE));
-      steps.push(stepAt(arrival, place(along(s), across(s))));
-      steps.push(stepAt(meetFrom, place(along(s), across(s)), apart ? EASE : CLANK_EASE));
-      if (apart) steps.push(stepAt(approachFrom, place(along(s) + side(s) * apartBy, across(s)), CLANK_EASE));
+      steps.push(stepAt(arrival, place(along(s), across(s)), apart ? EASE : APPROACH_EASE));
+      if (apart) steps.push(stepAt(approachFrom, place(along(s) + side(s) * apartBy, across(s)), APPROACH_EASE));
       steps.push(stepAt(contact, place(mid + (side(s) * size) / 2, crossMid), BOUNCE_EASE));
-      steps.push(stepAt(total, place(mid + (side(s) * (size + CLANK_GAP)) / 2, crossMid)));
+      // Mirrored at the touching edge: the way back along the clank axis is the approach reversed, and the way across it goes on.
+      // Each stone moves strength * CLANK_GAP / 2 along the vector (side * closing, across of the other - across of this one), of length `way`.
+      const other = s === a ? b : a;
+      const out = (strength * CLANK_GAP) / 2 / way;
+      steps.push(stepAt(total, place(mid + side(s) * (size / 2 + out * closing), crossMid + out * (across(other) - across(s)))));
       return steps;
     };
     return { total, start, arrival, contact, hi, stepsOf };
