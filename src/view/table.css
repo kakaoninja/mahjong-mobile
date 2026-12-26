@@ -67,9 +67,8 @@
   border-radius: var(--radius);
 }
 
-/* The soft shadows leave out the sides of the stones under their own stone (--lit, see shadeSides): stacked stones lie flush. */
-.cast::before,
-.tight::before,
+/* The soft shadows fall on the layer directly below only (see shadeSides). */
+.soft,
 .tight::after {
   content: '';
   position: absolute;
@@ -77,21 +76,15 @@
   border-radius: var(--radius);
 }
 
-.cast::before,
-.tight::before {
-  clip-path: var(--lit, none);
-}
-
 /*
  * The wide soft shadow. It stays the same while a stone flies or falls.
- * It has the outline of the whole stone, a little larger: the face, moved in steps to where the back lies. --soft is its darkness (per step).
+ * It has the outline of the whole stone, a little larger: the shadow of the face and that of the back. --soft is the darkness of each.
  */
-.cast::before {
-  --soft: rgba(0, 0, 0, 0.3);
+.wide {
+  --soft: rgba(0, 0, 0, 0.35);
   box-shadow:
-    0 0 10px 4px var(--soft),
-    calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 10px 4px var(--soft),
-    var(--edge, 3px) var(--edge, 3px) 10px 4px var(--soft);
+    0 0 14px 3px var(--soft),
+    var(--edge, 3px) var(--edge, 3px) 14px 3px var(--soft);
 }
 
 /* Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it, but not on the neighbours in its own layer (--cut). */
@@ -108,7 +101,7 @@
 }
 
 /* The tight shadow and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
-.tight::before {
+.close {
   box-shadow:
     0 0 5px 1px rgba(0, 0, 0, 0.4),
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);

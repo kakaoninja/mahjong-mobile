@@ -55,7 +55,12 @@ export function createPiece(s: number, faceUrl: string | null, side: Side): Piec
   cast.className = 'cast';
   const tight = document.createElement('div');
   tight.className = 'tight';
-  cast.append(tight);
+  const wide = document.createElement('div');
+  const close = document.createElement('div');
+  wide.className = 'soft wide';
+  close.className = 'soft close';
+  tight.append(close);
+  cast.append(wide, tight);
   shadow.append(cast);
   const el = document.createElement('div');
   el.className = 'stone';
@@ -91,25 +96,21 @@ type Point = readonly [number, number];
 /** A convex shape, clockwise on the screen. */
 type Shape = readonly Point[];
 
-/** The visible part of a stone's side, in convex pieces, how many stones are piled on it, and how many layers it lies below the top one. */
-export interface VisibleSide extends Lying {
-  pieces: Shape[];
+/** A resting stone with how many stones are piled on it, and how many layers it lies below the top one. */
+export interface Rest extends Lying {
   pile: number;
   depth: number;
-  /** Everything the pieces follow from. */
-  key: string;
 }
 
-/** A stone's face, swept right and down by `depth`: with 0 the face alone, otherwise with the side. `grow` px larger all round. */
-function outline({ left, top }: Lying, w: number, depth: number, grow = 0): Shape {
+/** The face of a stone at 0, 0, swept right and down by `depth`: with 0 the face alone, otherwise with the side. */
+function outline(w: number, depth: number): Shape {
   const r = RADIUS * w;
-  const reach = r + grow;
   const h = RATIO * w;
   const points: Point[] = [];
   const arc = (x: number, y: number, from: number, to: number, shift: number) => {
     for (let a = from; a <= to; a += 22.5) {
       const t = (a * Math.PI) / 180;
-      points.push([left + x + shift + reach * Math.cos(t), top + y + shift + reach * Math.sin(t)]);
+      points.push([x + shift + r * Math.cos(t), y + shift + r * Math.sin(t)]);
     }
   };
   arc(r, r, 180, 270, 0);
@@ -119,40 +120,6 @@ function outline({ left, top }: Lying, w: number, depth: number, grow = 0): Shap
   arc(r, h - r, 90, 135, depth);
   arc(r, h - r, 135, 180, 0);
   return points;
-}
-
-/** What is left of a shape outside another one: every edge of `b` cuts off the part of `a` beyond it. */
-function minus(a: Shape, b: Shape): Shape[] {
-  const out: Shape[] = [];
-  let rest = a;
-  for (let i = 0; i < b.length; i++) {
-    const [p, q] = [b[i], b[(i + 1) % b.length]];
-    const beyond: Point[] = [];
-    const within: Point[] = [];
-    // Beyond the edge (< 0), within it (> 0), or on it: shapes often share an edge, so rounding errors count as on it.
-    const side = ([x, y]: Point) => {
-      const n = (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
-      return Math.abs(n) < 1e-6 ? 0 : n;
-    };
-    const sides = rest.map(side);
-    if (!sides.some((n) => n < 0)) continue;
-    if (!sides.some((n) => n > 0)) return [a];
-    rest.forEach((c, k) => {
-      const d = rest[(k + 1) % rest.length];
-      const [sc, sd] = [sides[k], sides[(k + 1) % rest.length]];
-      if (sc <= 0) beyond.push(c);
-      if (sc >= 0) within.push(c);
-      if (sc * sd < 0) {
-        const t = sc / (sc - sd);
-        const cut: Point = [c[0] + t * (d[0] - c[0]), c[1] + t * (d[1] - c[1])];
-        beyond.push(cut);
-        within.push(cut);
-      }
-    });
-    out.push(beyond);
-    rest = within;
-  }
-  return out;
 }
 
 /** For each stone, the height of the highest pile on top of it: 0 for a stone with nothing on it. */
@@ -171,58 +138,34 @@ function piles(stones: readonly Lying[], w: number): number[] {
   return pile;
 }
 
-/** False when the shape is clear of the box of a whole stone (its side included) at `o`. */
-function meets(shape: Shape, o: Lying, w: number, depth: number): boolean {
-  const [right, bottom] = [o.left + w + depth, o.top + RATIO * w + depth];
-  return (
-    shape.some(([x]) => x > o.left) && shape.some(([x]) => x < right) && shape.some(([, y]) => y > o.top) && shape.some(([, y]) => y < bottom)
-  );
+/** Works out what the shades of the stones follow from. `w` is the stone width in px, `top` the highest layer. */
+export function atRest(stones: readonly Lying[], w: number, top: number): Rest[] {
+  const piled = piles(stones, w);
+  return stones.map((s, i) => ({ ...s, pile: piled[i], depth: top - s.layer }));
 }
+
+const px = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * The sides of the stones that are not hidden by other stones, each with the 1 px outline round it. `w` is the stone width in px, `top` the highest layer.
- * A move changes few of them, so all others are taken over from `before`, the last result.
+ * Cuts the soft shadows of a stone to `clip`, or makes them whole again when it is empty.
+ * It is set on the shadows themselves: as an inherited variable, a long path makes the browser style every part of every stone on its own.
  */
-export function visibleSides(stones: readonly Lying[], w: number, top: number, before: readonly VisibleSide[] = []): VisibleSide[] {
-  const depth = E * w + 1;
-  const piled = piles(stones, w);
-  const known = new Map(before.map((s) => [s.stone, s]));
-  return stones.map((s, i) => {
-    const over = stones.filter((o) => o.z > s.z && Math.abs(o.left - s.left) < w + depth && Math.abs(o.top - s.top) < RATIO * w + depth);
-    const key = `${w} ${[s, ...over].map((o) => `${o.left} ${o.top}`).join()}`;
-    const last = known.get(s.stone);
-    let pieces = last?.key === key ? last.pieces : [];
-    if (last?.key !== key) {
-      pieces = minus(outline(s, w, depth), outline(s, w, 0));
-      for (const o of over) {
-        if (pieces.length === 0) break;
-        // The corners are drawn rounder than these shapes: a cut beside a neighbour must not reach its face, where it would show as a bright line.
-        const cover = outline(o, w, depth, o.layer === s.layer ? 0.2 : 0);
-        pieces = pieces.flatMap((piece) => (meets(piece, o, w, depth) ? minus(piece, cover) : [piece]));
-      }
-    }
-    return { ...s, pieces, key, pile: piled[i], depth: top - s.layer };
-  });
+export function clipSoft(shadow: HTMLElement, clip: string) {
+  for (const soft of shadow.querySelectorAll<HTMLElement>('.soft')) soft.style.clipPath = clip;
 }
-
-const px = (n: number) => Math.round(n * 10000) / 10000;
-
-/** What the soft shadow of a stone was last cut by. */
-const cuts = new WeakMap<Piece, readonly unknown[]>();
 
 /**
  * Shades a stone's side round the corners of the neighbours that lie against it (--crease): the notch between two rounded corners would look flat otherwise.
  * Every notch gets the same shade once, centred where the corners would meet if they were not rounded, however many stones meet there.
  * In a pile, a higher neighbour can hide the notches further down. Its corners then shade the lower sides too, so that the shade runs on down the pile. The shade is clipped to the side and its outline (--ring).
  */
-function crease(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], w: number) {
-  const me = sides.find((s) => s.stone === own.stone);
+function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const notches: Point[] = [];
   const r = RADIUS * w;
   // A lifted stone lies against no other.
   if (me && me.left === own.left && me.top === own.top) {
     const [right, bottom] = [w + E * w, RATIO * w + E * w];
-    for (const o of sides) {
+    for (const o of stones) {
       // The stones on top of this one lie in its own pile, those above its pile cast a soft shadow instead.
       const up = o.layer - me.layer;
       if (up < 0 || up > me.pile || o.z <= me.z) continue;
@@ -231,8 +174,14 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], 
       if (up > 0 && Math.abs(o.left + up * K * w - me.left) < w - 1 && Math.abs(o.top + up * K * w - me.top) < RATIO * w - 1) continue;
       for (const dx of [0, w]) {
         for (const dy of [0, RATIO * w]) {
-          const [x, y] = [o.left + dx - me.left, o.top + dy - me.top];
+          let [x, y] = [o.left + dx - me.left, o.top + dy - me.top];
           if (x < -1 || y < -1 || x > right || y > bottom) continue;
+          // The hidden notch lies further right and down. Its shade shows where the higher neighbour meets the side: moved onto the side, it is as dark there.
+          const shift = up * K * w;
+          const [atRight, atBottom] = [up > 0 && Math.abs(x + shift - w) <= 1, up > 0 && Math.abs(y + shift - RATIO * w) <= 1];
+          if (atRight && atBottom) notches.push([x, RATIO * w]);
+          if (atRight) x = w;
+          else if (atBottom) y = RATIO * w;
           // Corners that meet share one notch, and rounding to device pixels can put them up to 1 px apart.
           if (!notches.some(([nx, ny]) => Math.abs(nx - x) <= 1 && Math.abs(ny - y) <= 1)) notches.push([x, y]);
         }
@@ -243,52 +192,54 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], 
     p.el.style.removeProperty('--crease');
     return;
   }
-  const at = { stone: 0, left: 0, top: 0, layer: 0, z: 0 };
-  const ring = [outline(at, w, E * w + 1), outline(at, w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
+  const ring = [outline(w, E * w + 1), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
   p.el.style.setProperty('--ring', `path(evenodd, "${ring.join('')}")`);
   const shades = notches.map(([x, y]) => `radial-gradient(circle at ${px(x)}px ${px(y)}px, rgba(0, 0, 0, 0.45) ${px(r * 0.4)}px, transparent ${px(r * 1.8)}px)`);
   p.el.style.setProperty('--crease', shades.join());
 }
 
-/**
- * Darkens a stone's side by its layer (--dark-top to --dark) and beside its neighbours, and cuts sides of lower stones out of its soft shadow (--lit):
- * those of every pile at least as high as the stone, its own among them. The outlines in its own layer lie among the shadows, so they are cut out too.
- * On lower piles beside it, the shadow falls on faces and sides alike.
- * A stack is flush: only the slight offset of its layers on the screen puts the lower sides beside the upper stone.
- */
-export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], w: number) {
-  const depth = sides.find((s) => s.stone === own.stone)?.depth ?? 0;
+/** The soft shadows in table.css reach less than this beyond a stone and its side. */
+const SHADE_PX = 20;
+
+/** Darkens a stone's side by its layer (--dark-top to --dark): `depth` layers below the highest one. */
+export function darken(p: Piece, depth: number) {
   const dark = (d: number) => `${px(100 * (1 - (1 - DARKER) ** d))}%`;
   // A side starts as dark as the layer above it ends, so the gradient runs on down a stack.
   p.el.style.setProperty('--dark-top', dark(Math.max(depth - 1, 0)));
   p.el.style.setProperty('--dark', dark(depth));
   p.shadow.style.setProperty('--dark', dark(depth));
-  crease(p, own, sides, w);
-  /** How far apart two stones are when the shadow of one cannot reach the other: the shadows in table.css reach less than 20 px beyond a stone. */
-  const far = E * w + 20;
-  const near = sides.filter(
-    (s) =>
-      s.pieces.length > 0 && s.stone !== own.stone && s.layer <= own.layer && s.layer + s.pile >= own.layer && Math.abs(s.left - own.left) <= w + far && Math.abs(s.top - own.top) <= RATIO * w + far,
-  );
-  if (near.length === 0) {
-    cuts.delete(p);
-    p.shadow.style.removeProperty('--lit');
+}
+
+/**
+ * Darkens a stone's side (see darken), shades it beside its neighbours, and lets its soft shadows fall on the layer directly below only.
+ * The lower layers get theirs from the stones that lie on them, so the shadows of a pile do not add up. The bottom layer shades the table.
+ * A shadow leaves out the sides of the stones with others on them: a stack is flush, only the slight offset of its layers on the screen puts the lower sides beside the upper stone.
+ */
+export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Rest[], w: number) {
+  const me = stones.find((s) => s.stone === own.stone);
+  darken(p, me?.depth ?? 0);
+  crease(p, own, me, stones, w);
+  const layer = me?.layer ?? 0;
+  if (layer === 0) {
+    clipSoft(p.shadow, '');
     return;
   }
-  const cut = [own.left, own.top, w, ...near.map((s) => s.pieces)];
-  const last = cuts.get(p);
-  if (last && last.length === cut.length && cut.every((c, i) => c === last[i])) return;
-  cuts.set(p, cut);
+  const h = RATIO * w;
+  const far = E * w + SHADE_PX;
+  const [face, whole] = [outline(w, 0), outline(w, E * w + 1)];
   let path = '';
-  for (const s of near) {
-    for (const piece of s.pieces) path += `M${piece.map(([x, y]) => `${px(x - own.left)} ${px(y - own.top)}`).join('L')}Z`;
+  for (const s of stones) {
+    // A lifted stone lies one layer higher than its place: it also shades the stones beside it.
+    if (s.stone === own.stone || s.layer < layer - 1 || s.layer >= own.layer) continue;
+    const [dx, dy] = [s.left - own.left, s.top - own.top];
+    if (Math.abs(dx) > w + far || Math.abs(dy) > h + far) continue;
+    path += `M${(s.pile > 0 ? face : whole).map(([x, y]) => `${px(x + dx)} ${px(y + dy)}`).join('L')}Z`;
   }
-  p.shadow.style.setProperty('--lit', `path(evenodd, "M${-w} ${-w}H${3 * w}V${3 * w}H${-w}Z${path}")`);
+  clipSoft(p.shadow, `path("${path}")`);
 }
 
 /** Makes the soft shadow of a stone whole again and takes the shade of its neighbours off its side, for a stone that leaves its place. */
 export function uncut(p: Piece) {
   p.el.style.removeProperty('--crease');
-  cuts.delete(p);
-  p.shadow.style.removeProperty('--lit');
+  clipSoft(p.shadow, '');
 }

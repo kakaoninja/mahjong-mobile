@@ -1,6 +1,6 @@
 import { faceUrls } from '../art/faces';
 import { createSlots, measure, placeSlots } from '../view/table';
-import { E, K, RATIO, type Piece, createPiece, drop, layer, shadeSides, snap, style, translate, visibleSides } from '../view/stone';
+import { E, K, RATIO, type Piece, atRest, createPiece, drop, layer, shadeSides, snap, style, translate } from '../view/stone';
 import type { Deal } from '../game/types';
 import type { Settings } from './storage';
 
@@ -193,12 +193,12 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
       const b = body(s, g);
       return { stone: i, left: snap(b.x), top: snap(b.y), layer: s.z, z: s.z * 1000 + 500 + i };
     });
-    const sides = visibleSides(stones, g.w, Math.max(...stones.map((s) => s.layer)));
+    const resting = atRest(stones, g.w, Math.max(...stones.map((s) => s.layer)));
     stones.forEach((s, i) => {
       const p = pieces[i];
       style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px`, transform: translate(s.left, s.top) });
       layer(p, s.z, s.layer * 1000 + 499);
-      shadeSides(p, s, sides, g.w);
+      shadeSides(p, s, resting, g.w);
     });
   }
 

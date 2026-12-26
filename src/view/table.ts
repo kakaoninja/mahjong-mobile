@@ -3,11 +3,11 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
-import { E, K, RADIUS, RATIO, type Piece, type Side, type VisibleSide, createPiece, drop, layer, shadeSides, snap, style, translate, uncut, visibleSides } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, clipSoft, createPiece, darken, drop, layer, shadeSides, snap, style, translate, uncut } from './stone';
 
 export interface Table {
-  /** Draws a state from scratch, without animation. */
-  show(state: GameState): void;
+  /** Draws a state from scratch, without animation. With `flying`, flyIn() follows, which then draws the shades. */
+  show(state: GameState, flying?: boolean): void;
   /** Animates from the current state to the result of a move. Returns the ms until the last animation of this and earlier moves has finished. */
   play(result: MoveResult): number;
   /** A lost game: after the last glide, all stones fall off the screen. Returns the ms until the last one is gone. */
@@ -350,14 +350,17 @@ export function createTable(
   const els = new Map<number, Piece>();
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
+  /** The measures of the last update, and the diagonal of the table then. */
+  let geo: Geo;
+  let diagonal = 0;
   let peek: Peek | null = null;
   /**
    * Released stones that still lie above the board on their way back: what ends that, the copy that carries the side, with the shadow,
    * and whether they are shaded as if they had arrived.
    */
   const returning = new Map<number, { end: () => void; under: Piece; shaded: boolean }>();
-  /** The visible sides of the stones as last drawn. */
-  let sides: readonly VisibleSide[] = [];
+  /** The stones on the board as last shaded, without the raised ones. */
+  let resting: readonly Rest[] = [];
   let press: Press | null = null;
   /** The flight of the stone of a new game that lands last. Input is ignored while it runs. */
   let landing: Animation | null = null;
@@ -412,23 +415,24 @@ export function createTable(
     order(p, state, g, stone, sp);
     const lifted = selectedOf(state) === stone;
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
-    shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
+    shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, resting, g.w);
   }
 
-  /** Finds the visible sides of the stones on the board, where they rest, without the raised ones. Every update does so before it settles the stones. */
-  function updateSides(state: GameState, g: Geo) {
+  /** The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game. */
+  const topLayer = (state: GameState) => Math.max(...state.deal.positions.map(([z]) => z));
+
+  /** Finds the stones on the board, where they rest, without the raised ones. Every update does so before it settles the stones. */
+  function updateResting(state: GameState, g: Geo) {
     const lying = state.deal.positions.flatMap((_, s) => {
       const sp = spotOf(state, s);
       return sp?.place === 'board' && !raised(s) ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
     });
-    // The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game.
-    const top = Math.max(...state.deal.positions.map(([z]) => z));
-    sides = visibleSides(lying, g.w, top, sides);
+    resting = atRest(lying, g.w, topLayer(state));
   }
 
   /** Shades the resting stones anew, after a stone was grabbed or comes back. */
   function reshade(state: GameState, g: Geo) {
-    updateSides(state, g);
+    updateResting(state, g);
     for (const [s, p] of els) {
       const sp = spotOf(state, s);
       if (sp && !raised(s)) settle(returning.get(s)?.under ?? p, state, g, s, sp);
@@ -457,7 +461,7 @@ export function createTable(
     // Higher up, the shadow falls on more stones. A second shadow there takes over during the glide, so that nothing jumps.
     const high = p.shadow.cloneNode(true) as HTMLElement;
     high.style.zIndex = String(LEAVING_Z - 2);
-    high.style.removeProperty('--lit');
+    clipSoft(high, '');
     high.style.removeProperty('--cut');
     high.classList.toggle('lifted', classic);
     p.el.style.removeProperty('--crease');
@@ -634,11 +638,13 @@ export function createTable(
     return { total, start, arrival, approachFrom, contact, hi, stepsOf };
   }
 
-  /** Returns the ms until the last animation of this move has finished. `pair` is [tapped, partner] when the move paired them. */
-  function update(next: GameState, animated: boolean, pair?: readonly [number, number]): number {
+  /** Returns the ms until the last animation of this move has finished. `pair` is [tapped, partner] when the move paired them. Without `shaded`, the sides only get their basic colour. */
+  function update(next: GameState, animated: boolean, pair?: readonly [number, number], shaded = true): number {
     const prev = shown;
     shown = next;
     const g = measure(root, next.deal);
+    geo = g;
+    diagonal = Math.hypot(root.clientWidth, root.clientHeight);
     const classic = next.deal.mode === 'classic';
     root.style.setProperty('--edge', `${E * g.w}px`);
     root.style.setProperty('--stone', `${g.w}px`);
@@ -681,7 +687,8 @@ export function createTable(
     const clank = classic && pair && prev ? clankPlan(prev, pair, g, flipping) : null;
     let moveMs = classic ? (clank ? clank.total : 0) : holderPair ? pairMs + MS : MS;
 
-    updateSides(next, g);
+    if (shaded) updateResting(next, g);
+    const highest = topLayer(next);
     next.deal.positions.forEach((_, s) => {
       const sp = spotOf(next, s);
       let p = els.get(s);
@@ -745,7 +752,11 @@ export function createTable(
         settle(way.under, next, g, s, sp);
         return;
       }
-      settle(p, next, g, s, sp);
+      if (shaded) settle(p, next, g, s, sp);
+      else {
+        order(p, next, g, s, sp);
+        darken(p, highest - sp.z);
+      }
       if (lifted) p.el.dataset.selected = '';
       else delete p.el.dataset.selected;
       const { left, top } = pixel(g, sp, lifted);
@@ -825,12 +836,17 @@ export function createTable(
   root.addEventListener('dragstart', (e) => e.preventDefault());
 
   new ResizeObserver(() => {
+    // It also reports when the table is first shown, right after show() has drawn it at this size.
+    if (shown) {
+      const g = measure(root, shown.deal);
+      if ((Object.keys(g) as (keyof Geo)[]).every((k) => g[k] === geo[k])) return;
+    }
     endPeek(false);
     if (shown) update(shown, false);
   }).observe(root);
 
   return {
-    show(state) {
+    show(state, flying = false) {
       for (const p of els.values()) drop(p);
       els.clear();
       for (const p of fading) drop(p);
@@ -839,7 +855,7 @@ export function createTable(
       landing = null;
       settled = 0;
       shown = null;
-      update(state, false);
+      update(state, false, undefined, !flying);
     },
     play(result) {
       const paired = result.events.find((e): e is Extract<GameEvent, { type: 'pair' }> => e.type === 'pair');
@@ -869,9 +885,10 @@ export function createTable(
     flyIn() {
       const state = shown;
       if (!state) return;
-      const g = measure(root, state.deal);
+      // It follows the update that put the stones there. To measure anew would make the browser lay out all of them twice.
+      const g = geo;
       // Farther than any two points of the table, plus the stone's own diagonal: the stone starts off the screen whatever the direction.
-      const reach = Math.hypot(root.clientWidth, root.clientHeight) + Math.hypot(1, RATIO) * g.w;
+      const reach = diagonal + Math.hypot(1, RATIO) * g.w;
       const order = fallOrder(state);
       const top = Math.log2(order.length);
       order.forEach((s, i) => {
@@ -889,6 +906,13 @@ export function createTable(
         if (i === 0) landing = flight;
         fadeTight(p, 0, 1, delay + FALL_MS - LOOSEN_MS, 'backwards');
       });
+      // The shades only show once the stones lie side by side. They take long to work out, so that waits until the stones fly.
+      landing!.ready.then(
+        () => {
+          if (shown === state) reshade(state, geo);
+        },
+        () => {},
+      );
     },
   };
 }
