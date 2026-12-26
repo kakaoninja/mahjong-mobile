@@ -33,6 +33,12 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** When a way of `px` pixels in MS with EASE has only 1 px left: EASE ends so softly that the stone seems to lie still long before MS is over. */
+function arrivalTime(px: number): number {
+  // EASE at its parameter s: 1 - (1 - s)³ of the way, at the time below.
+  const s = 1 - Math.cbrt(1 / Math.max(px, 1));
+  return MS * (3 * (1 - s) ** 2 * s * 0.22 + 3 * (1 - s) * s ** 2 * 0.36 + s ** 3);
+}
 /** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
 /** A flip eases out gently. With EASE it would be past its side after two or three frames. */
@@ -388,11 +394,11 @@ export function createTable(
     return `path(evenodd, "${path}")`;
   }
 
-  /** Whether a stone is grabbed or on its way back: then it lies above the board, not among its old neighbours. */
+  /** Whether a stone is grabbed or on its way back: then it lies above the board. */
   const raised = (stone: number) => peek?.stone === stone || returning.has(stone);
 
-  /** Puts a stone into its place in the drawing order. */
-  function order(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+  /** Puts a stone that is not raised into its place in the drawing order, and shades it there. */
+  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
     const lifted = selectedOf(state) === stone;
     const up = lifted ? LIFT_Z : 0;
     layer(p, zOf(sp) + up, shadowOf(sp) + up);
@@ -400,21 +406,15 @@ export function createTable(
     const clip = lifted ? liftedClip(state, g, stone) : '';
     p.el.style.clipPath = clip;
     p.shadow.style.setProperty('--cut', clip);
-  }
-
-  /** Puts a stone that is not raised into its place in the drawing order, and shades it there. */
-  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
-    order(p, state, g, stone, sp);
-    const lifted = selectedOf(state) === stone;
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
     shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
   }
 
-  /** Finds the visible sides of the stones on the board, where they rest, without the raised ones. Every update does so before it settles the stones. */
+  /** Finds the visible sides of the stones on the board, where they rest, without a grabbed one. Every update does so before it settles the stones. */
   function updateSides(state: GameState, g: Geo) {
     const lying = state.deal.positions.flatMap((_, s) => {
       const sp = spotOf(state, s);
-      return sp?.place === 'board' && !raised(s) ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
+      return sp?.place === 'board' && peek?.stone !== s ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
     });
     // The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game.
     const top = Math.max(...state.deal.positions.map(([z]) => z));
@@ -497,7 +497,10 @@ export function createTable(
     reshade(state, g);
   }
 
-  /** Ends a peek. With glide, the stone returns to its place over all others, its shadow already in its layer, and then lies in its own layer again; otherwise the next update places it. */
+  /**
+   * Ends a peek. With glide, the stone returns to its place over all others; otherwise the next update places it.
+   * Every shade and shadow is drawn for the resting stone from the start. Only the stone itself lies above the others until it has visibly arrived.
+   */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
@@ -507,21 +510,18 @@ export function createTable(
     const sp = shown && spotOf(shown, stone);
     if (!sp) return;
     const g = measure(root, shown!.deal);
-    // Only the stone itself glides over all others. Its shadow is at once in the layer and with the cuts of its place, so it never falls on stones of its own layer.
-    updateSides(shown!, g);
-    settle(piece, shown!, g, stone, sp);
+    const from = currentPixel(piece.el);
+    reshade(shown!, g);
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = '';
-    piece.el.style.removeProperty('--crease');
     const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
     style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(left, top) });
-    // The shades in the notches fit the resting stone only: any earlier they would move with it.
     const timer = window.setTimeout(() => {
       // Grabbed again or moved on by a tap.
       if (returning.get(stone) !== timer) return;
       returning.delete(stone);
       reshade(shown!, measure(root, shown!.deal));
-    }, MS);
+    }, arrivalTime(Math.hypot(from.left - left, from.top - top)));
     returning.set(stone, timer);
   }
 

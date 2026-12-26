@@ -215,7 +215,7 @@ From top to bottom:
   Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce has a gentler ease-out, the fade eases in (in every mode).
   A grabbed stone counts as lifted off the board: it no longer shades the notches of its old neighbours. Under the finger it looks as before.
-  Released, it glides back above all other stones straight into its place, its shadow already in the layer where it belongs. The animations never block the next tap.
+  Released, it glides back above all other stones straight into its place. All shades and shadows are drawn from the release on as they are once it lies there, so none of them changes after it has landed. The animations never block the next tap.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
