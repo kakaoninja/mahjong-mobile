@@ -3,7 +3,7 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
-import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, clipSoft, createPiece, darken, drop, layer, shadeSides, snap, style, translate, uncut } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, layer, shadeSides, snap, style, translate, uncut } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. With `flying`, flyIn() follows, which then draws the shades. */
@@ -464,7 +464,7 @@ export function createTable(
     clipSoft(high, '');
     high.style.removeProperty('--cut');
     high.classList.toggle('lifted', classic);
-    p.el.style.removeProperty('--crease');
+    bare(p);
     root.append(high);
     const raisedShadow: Piece = { el: high, shadow: high };
     fading.add(raisedShadow);

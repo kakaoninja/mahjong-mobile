@@ -160,18 +160,21 @@ export function clipSoft(shadow: HTMLElement, clip: string) {
 /** How dark the gap between the rounded corners of stones is. */
 const GAP = 0.45;
 
+/** How much of a shade a lifted stone gets: it is only half a layer up. The same share as in table.css. */
+const LIFTED = 2 / 3;
+
 /**
  * Shades the corners of a stone's side (--crease), where it meets other stones of its layer. Each side is looked at in two halves, the length of the grid's steps.
  * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
  * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
  * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
+ * A lifted stone gets other shades: see shadeLifted.
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
   const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
-  // A lifted stone lies against no other.
-  if (me && me.left === own.left && me.top === own.top) {
+  if (me && me.layer === own.layer) {
     const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
     /** The stone of this layer that lies at a point. */
     const stoneAt = (x: number, y: number) =>
@@ -232,6 +235,40 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
   p.el.style.setProperty('--crease', shades.join());
 }
 
+/**
+ * Shades a lifted stone beside its neighbours (.shade), lighter than others, as it is only half a layer up:
+ * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
+ * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it.
+ * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
+ */
+function shadeLifted(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
+  unshade(p);
+  if (!me || own.layer === me.layer) return;
+  const [h, e, away] = [RATIO * w, E * w, 4 * w];
+  const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
+  const [wide, close] = [0.35, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * LIFTED)})`);
+  const whole = path(outline(w, e));
+  for (const [layer, clip] of [[me.layer + 1, whole], [me.layer, whole + path(outline(w, 0))]] as const) {
+    const shadows: string[] = [];
+    for (const o of stones) {
+      if (o.stone === me.stone || o.layer !== layer || Math.abs(o.left - me.left) > w + e + SHADE_PX || Math.abs(o.top - me.top) > h + e + SHADE_PX) continue;
+      // The face where it is on the screen, and the base as it lies beside the stone at rest: half a layer up, the stone still touches it.
+      const face = `${px(o.left - own.left + away)}px ${px(o.top - own.top)}px`;
+      const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
+      shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${close}`, `${base} 5px 2px ${close}`);
+    }
+    if (shadows.length === 0) continue;
+    const shade = document.createElement('div');
+    shade.className = 'shade';
+    shade.style.left = `${-away}px`;
+    shade.style.boxShadow = shadows.join();
+    shade.style.clipPath = `path(evenodd, "${clip}")`;
+    p.el.querySelector('.body')!.append(shade);
+  }
+}
+
+const unshade = (p: Piece) => p.el.querySelectorAll('.shade').forEach((shade) => shade.remove());
+
 /** The soft shadows in table.css reach less than this beyond a stone and its side. */
 const SHADE_PX = 20;
 
@@ -253,6 +290,7 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
   const me = stones.find((s) => s.stone === own.stone);
   darken(p, me?.depth ?? 0);
   crease(p, own, me, stones, w);
+  shadeLifted(p, own, me, stones, w);
   const layer = me?.layer ?? 0;
   if (layer === 0) {
     clipSoft(p.shadow, '');
@@ -272,8 +310,14 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
   clipSoft(p.shadow, `path("${path}")`);
 }
 
+/** Takes the shades of its neighbours off a stone. */
+export function bare(p: Piece) {
+  p.el.style.removeProperty('--crease');
+  unshade(p);
+}
+
 /** Makes the soft shadow of a stone whole again and takes the shade of its neighbours off its side, for a stone that leaves its place. */
 export function uncut(p: Piece) {
-  p.el.style.removeProperty('--crease');
+  bare(p);
   clipSoft(p.shadow, '');
 }

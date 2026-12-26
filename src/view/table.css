@@ -107,6 +107,13 @@
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.6);
 }
 
+/* A lifted stone is only half a layer up: two thirds of that. The same share as LIFTED in stone.ts. */
+.shadow.lifted .close {
+  box-shadow:
+    0 0 5px 1px rgba(0, 0, 0, 0.4),
+    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
+}
+
 .tight::after {
   clip-path: var(--cut, none);
   box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 22%, var(--side));
@@ -159,6 +166,16 @@
     calc(var(--out) + var(--radius) * 0.617) calc(100% - var(--radius) * 0.076),
     calc(var(--out) + var(--radius) * 0.293) calc(100% - var(--radius) * 0.293)
   );
+  pointer-events: none;
+}
+
+/* The shadows of higher neighbours on a lifted stone: see shadeLifted in stone.ts. */
+.shade {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius);
   pointer-events: none;
 }
 
