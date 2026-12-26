@@ -9,6 +9,7 @@ const MS = 300;
 const FLIP_MS = 200;
 const EASE = [0.22, 1, 0.36, 1] as const;
 const IN_OUT_EASE = [0.45, 0, 0.55, 1] as const;
+const RETURN_EASE = [0.3333, 0.5, 0.6667, 0.8333] as const;
 /** CSS ease-out. */
 const FLIP_EASE = [0, 0, 0.58, 1] as const;
 /** A stone of a new game flies this long. The last one starts after FLY_DOUBLING_MS per doubling of the stones. */
@@ -173,7 +174,7 @@ for (const [name, stones] of [
     // A stone released before its drag was ever drawn has nothing to glide back from.
     await expect.poll(async () => Math.abs((await centre(stone(page, peeked))).y - (at.y - 60))).toBeLessThan(1);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await run('peek', peeked, 'place', MS, press.up);
+    await run('peek', peeked, 'place', MS, press.up, RETURN_EASE);
 
     const back = free.find((s) => upsideDown[s]);
     if (back !== undefined) {

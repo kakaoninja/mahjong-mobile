@@ -33,6 +33,8 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** A released stone slows down evenly, from 1.5 to 0.5 times its average speed: it is still visibly moving when it arrives. */
+const RETURN_EASE = 'cubic-bezier(0.3333, 0.5, 0.6667, 0.8333)';
 /** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
 /** A flip eases out gently. With EASE it would be past its side after two or three frames. */
@@ -61,7 +63,7 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
-/** A released stone counts as back in its place this close to it, in px. The soft end of its glide takes another 0.1 s for the rest, which nobody sees. */
+/** A released stone counts as back in its place this close to it, in px. */
 const BACK_PX = 1;
 /** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
@@ -526,7 +528,7 @@ export function createTable(
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = 'inset(0 round var(--radius))';
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${MS}ms ${EASE}`;
+      el.style.transition = `transform ${MS}ms ${RETURN_EASE}`;
       el.style.transform = translate(left, top);
     }
     // Also when it is grabbed again or moved on by a tap.
