@@ -33,10 +33,10 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** When a way of `px` pixels in MS with EASE has only 1 px left: EASE ends so softly that the stone seems to lie still long before MS is over. */
-function arrivalTime(px: number): number {
+/** When a way of `px` pixels in MS with EASE has only `rest` pixels left. */
+function timeUntil(px: number, rest: number): number {
   // EASE at its parameter s: 1 - (1 - s)³ of the way, at the time below.
-  const s = 1 - Math.cbrt(1 / Math.max(px, 1));
+  const s = 1 - Math.cbrt(rest / Math.max(px, rest));
   return MS * (3 * (1 - s) ** 2 * s * 0.22 + 3 * (1 - s) * s ** 2 * 0.36 + s ** 3);
 }
 /** A glide to the holder eases in and out. */
@@ -355,7 +355,7 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones on their way back, each with the timer of its arrival. No animation events here: Firefox can deliver them late, and the stone would stay unshaded. */
+  /** Released stones that still lie above the board on their way back, each with the timer that ends that. No animation event does it: Firefox can deliver them late. */
   const returning = new Map<number, number>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
@@ -499,7 +499,8 @@ export function createTable(
 
   /**
    * Ends a peek. With glide, the stone returns to its place over all others; otherwise the next update places it.
-   * Every shade and shadow is drawn for the resting stone from the start. Only the stone itself lies above the others until it has visibly arrived.
+   * It joins its layer when its side would start to cover its neighbours: once the way left is no longer than the side is thick.
+   * Every shade and shadow of its place is there from the start.
    */
   function endPeek(glide: boolean) {
     const p = peek;
@@ -511,17 +512,18 @@ export function createTable(
     if (!sp) return;
     const g = measure(root, shown!.deal);
     const from = currentPixel(piece.el);
+    const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
+    const joinMs = timeUntil(Math.hypot(from.left - left, from.top - top), E * g.w);
     reshade(shown!, g);
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = '';
-    const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
     style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(left, top) });
     const timer = window.setTimeout(() => {
       // Grabbed again or moved on by a tap.
       if (returning.get(stone) !== timer) return;
       returning.delete(stone);
       reshade(shown!, measure(root, shown!.deal));
-    }, arrivalTime(Math.hypot(from.left - left, from.top - top)));
+    }, joinMs);
     returning.set(stone, timer);
   }
 
