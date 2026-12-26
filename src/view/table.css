@@ -43,10 +43,10 @@
   /* The side at its bottom edge, and where it meets the face. */
   --side: color-mix(in srgb, #000 var(--dark, 0%), #b7a77f);
   --side-top: color-mix(in srgb, #000 var(--dark-top, 0%), #b7a77f);
-  --short: 0.16;
 }
 
 .stone {
+  --short: 0.16;
   position: absolute;
   left: 0;
   top: 0;
@@ -84,15 +84,14 @@
 
 /*
  * The wide soft shadow. It stays the same while a stone flies or falls.
- * Right of and below the stone, it is darker by as much as the side there is: by the layer (--dark), and at the bottom by --short too.
+ * It has the outline of the whole stone, a little larger: the face, moved in steps to where the back lies. --soft is its darkness (per step).
  */
 .cast::before {
-  --right: color-mix(in srgb, #000 var(--dark, 0%), transparent);
-  --bottom: color-mix(in srgb, #000 calc(var(--short) * 100%), var(--right));
+  --soft: rgba(0, 0, 0, 0.3);
   box-shadow:
-    calc(var(--edge, 3px) + 8px) 0 14px -2px var(--right),
-    0 calc(var(--edge, 3px) + 8px) 14px -2px var(--bottom),
-    calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.45);
+    0 0 10px 4px var(--soft),
+    calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 10px 4px var(--soft),
+    var(--edge, 3px) var(--edge, 3px) 10px 4px var(--soft);
 }
 
 /* Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it, but not on the neighbours in its own layer (--cut). */
