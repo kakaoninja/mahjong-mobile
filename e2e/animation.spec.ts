@@ -4,7 +4,7 @@ import type { GameState } from '../src/game/types';
 import { centre, emptyPoint, expect, glideMs, openShelf, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
 import type { Page } from '@playwright/test';
 
-/** The way back from a peek and a flip last this long, in ms. The way back has a constant speed, a flip eases out gently; a glide to the holder eases in and out. */
+/** The way back from a peek and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
 const MS = 300;
 const FLIP_MS = 200;
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -173,7 +173,7 @@ for (const [name, stones] of [
     // A stone released before its drag was ever drawn has nothing to glide back from.
     await expect.poll(async () => Math.abs((await centre(stone(page, peeked))).y - (at.y - 60))).toBeLessThan(1);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await run('peek', peeked, 'place', MS, press.up, [0, 0, 1, 1]);
+    await run('peek', peeked, 'place', MS, press.up);
 
     const back = free.find((s) => upsideDown[s]);
     if (back !== undefined) {

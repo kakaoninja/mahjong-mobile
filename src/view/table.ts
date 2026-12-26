@@ -528,7 +528,7 @@ export function createTable(
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = 'inset(0 round var(--radius))';
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${MS}ms linear`;
+      el.style.transition = `transform ${MS}ms ${EASE}`;
       el.style.transform = translate(left, top);
     }
     // Also when it is grabbed again or moved on by a tap.
