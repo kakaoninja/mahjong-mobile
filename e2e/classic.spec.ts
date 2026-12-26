@@ -386,4 +386,34 @@ test.describe('pair animation', () => {
       expect(moved, `stone ${i} bounces about 0.2 stone widths`).toBeCloseTo(0.2, 1);
     }
   });
+
+  test('a far pair starts with the same acceleration as a near one, is never slower, and both speed up until the clank', async ({ page }) => {
+    /** Way, speed and acceleration of the closing gap, in stone widths and seconds, every STEP ms of the approach. */
+    const STEP = 10;
+    const approach = async (distance: number, from: number) => {
+      // Stones 2 and 3 keep the board, and so the stone size, the same for both pairs.
+      await open(page, withPositions(classic({ faces: [5, 5, 6, 6] }), [[0, 0, 0], [0, distance, 0], [0, 0, 4], [0, 12, 4]]));
+      await tap(stone(page, 0));
+      await expect.poll(() => stone(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0);
+      await tap(stone(page, 1));
+      const times = Array.from({ length: 100 }, (_, i) => from + i * STEP);
+      const gaps = (await boxesAt(page, [0, 1], times)).map(([a, b]) => (b.x - a.x - a.w) / a.w);
+      // The clank lies next to the smallest sampled gap, before or after it, so that sample is left out.
+      const inFlight = gaps.slice(0, gaps.findIndex((g, i) => gaps[i + 1] > g));
+      const speed = inFlight.slice(1).map((g, i) => ((inFlight[i] - g) / STEP) * 1000);
+      const acceleration = speed.slice(1).map((v, i) => ((v - speed[i]) / STEP) * 1000);
+      return { speed, acceleration };
+    };
+    // The near pair (gap 1) and the far one (gap 5) both leave right after the rise.
+    const near = await approach(4, RISE_MS);
+    const far = await approach(12, RISE_MS);
+    for (const { acceleration } of [near, far]) {
+      expect(acceleration[0], 'the first acceleration, in widths/s²').toBeGreaterThan(95);
+      expect(acceleration[0]).toBeLessThan(125);
+      expect(Math.min(...acceleration), 'never coasting').toBeGreaterThan(15);
+      expect(acceleration.at(-1)!, 'hardest at the start').toBeLessThan(acceleration[0]);
+    }
+    near.speed.forEach((v, i) => expect(far.speed[i], `speed after ${i * STEP} ms`).toBeGreaterThan(v - 0.1));
+    expect(far.speed.at(-1)!, 'the far pair clanks much faster').toBeGreaterThan(1.8 * near.speed.at(-1)!);
+  });
 });

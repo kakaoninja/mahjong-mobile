@@ -148,12 +148,12 @@
   visibility: hidden;
 }
 
-/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed as the ivory's side is. */
-.stone[data-selected] {
+/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed as the ivory's side is. Only with the selection highlight on (the app's data-highlight); off, a selected stone only lifts. */
+[data-highlight='on'] .stone[data-selected] {
   --side: #b47f22;
 }
 
-.stone[data-selected] .body::after {
+[data-highlight='on'] .stone[data-selected] .body::after {
   content: '';
   position: absolute;
   inset: 0;

@@ -45,8 +45,11 @@ const glideTime = (from: Pixel, to: Pixel, g: Geo) => GLIDE_MS * Math.sqrt(Math.
 const HOLD_MS = 50;
 /** Shelf: a pair speeds up until it touches, so that it clanks. */
 const CLANK_EASE = 'cubic-bezier(0.55, 0, 1, 0.45)';
-/** Classic: the approach speeds up at a constant rate (t squared), so that it clanks. */
-const APPROACH_EASE = 'cubic-bezier(0.333, 0, 0.667, 0.333)';
+/**
+ * Classic: the approach speeds up until it clanks, hardest at the start. With these x values the curve is a plain cubic of the time:
+ * the acceleration falls evenly from 2.6 to 0.8 way / time². A last y of 1/3 would keep it constant, 1/2 would let it reach 0.
+ */
+const APPROACH_EASE = 'cubic-bezier(0.3333, 0, 0.6667, 0.4333)';
 /** After the clank, the stones bounce off with a gentle ease-out. With EASE they would jump apart and be gone at once. */
 const BOUNCE_EASE = 'ease-out';
 /** The fade eases in, so the stones stay visible as they bounce, then go. In every mode. */
@@ -66,13 +69,12 @@ const RISE_MS = 200;
 /** Classic: two stones closer than this (edge to edge, in stone widths) move apart first, in APART_MS. */
 const APART_GAP = 0.4;
 const APART_MS = 120;
-/** Classic: the approach over this way takes MS (see approachTime). */
-const CLANK_REF_GAP = 2.3;
 /**
- * Classic: time of the approach over a way, in stone widths. It grows as the power 2/3 of the way, where equal acceleration would give
- * the square root: a short way is accelerated harder than a long one. The way of CLANK_REF_GAP takes MS.
+ * Classic: time of the approach over a way, in stone widths. It grows as the square root of the way, so every pair starts with the same
+ * acceleration (2.6 / 0.15² = 116 widths/s²), and a pair further apart is never slower than a near one at the same moment, and clanks faster.
  */
-const approachTime = (way: number) => MS * (way / CLANK_REF_GAP) ** (2 / 3);
+const APPROACH_MS = 150;
+const approachTime = (way: number) => APPROACH_MS * Math.sqrt(way);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 /** Every stone falls the same way: a clear ease-in (t cubed), over the same distance and time. */
 const FALL_MS = 800;
@@ -458,7 +460,7 @@ export function createTable(
 
   /**
    * Classic: the way of a removed pair. Both rise straight up to one layer above the highest stone on the board, move apart
-   * if their facing edges are closer than APART_GAP, then speed up at a constant rate and clank at their midpoint.
+   * if their facing edges are closer than APART_GAP, then speed up, hardest at the start, and clank at their midpoint.
    * The clank axis is the longer one: sideways for side-by-side stones, vertical for stones above each other.
    * The bounce is mirrored at the touching edges: the movement along the clank axis reverses, the movement across it continues.
    * It is 1x as strong as in Shelf for the slowest clank on this board, and 2x for the fastest.

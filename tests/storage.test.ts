@@ -3,6 +3,7 @@ import {
   BACK_KEY,
   finishGame,
   GAME_KEY,
+  HIGHLIGHT_KEY,
   loadGame,
   loadSettings,
   loadStats,
@@ -226,6 +227,7 @@ describe('settings', () => {
       upsideDown: true,
       back: 'plain',
       padding: true,
+      highlight: true,
     });
   });
 
@@ -268,13 +270,22 @@ describe('settings', () => {
     expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional' });
   });
 
-  test('an invalid saved stone set falls back to Traditional, an invalid back to plain, an invalid padding to on', () => {
+  test('an invalid saved stone set falls back to Traditional, an invalid back to plain, an invalid padding and highlight to on', () => {
     const store = new MemoryStore();
     store.setItem(MODE_KEY, '"classic"');
     store.setItem(STONE_SET_KEY, '"mahjong"');
     store.setItem(BACK_KEY, '"gold"');
     store.setItem(PADDING_KEY, '"no"');
-    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional', back: 'plain', padding: true });
+    store.setItem(HIGHLIGHT_KEY, '"yes"');
+    expect(loadSettings(store)).toMatchObject({ mode: 'classic', stoneSet: 'traditional', back: 'plain', padding: true, highlight: true });
+  });
+
+  test('the selection highlight is on unless saved off', () => {
+    const store = new MemoryStore();
+    store.setItem(MODE_KEY, '"classic"');
+    expect(loadSettings(store).highlight).toBe(true);
+    store.setItem(HIGHLIGHT_KEY, 'false');
+    expect(loadSettings(store).highlight).toBe(false);
   });
 
   test('a saved stone set, back and padding are used', () => {
@@ -283,7 +294,8 @@ describe('settings', () => {
     store.setItem(STONE_SET_KEY, '"riichi"');
     store.setItem(BACK_KEY, '"ink"');
     store.setItem(PADDING_KEY, 'false');
-    expect(loadSettings(store)).toMatchObject({ mode: 'shelf', stoneSet: 'riichi', back: 'ink', padding: false });
+    store.setItem(HIGHLIGHT_KEY, 'false');
+    expect(loadSettings(store)).toMatchObject({ mode: 'shelf', stoneSet: 'riichi', back: 'ink', padding: false, highlight: false });
   });
 
   test('every setting round trips through saveSetting', () => {
@@ -294,12 +306,14 @@ describe('settings', () => {
     saveSetting(store, 'upsideDown', false);
     saveSetting(store, 'back', 'riichi');
     saveSetting(store, 'padding', false);
+    saveSetting(store, 'highlight', false);
     expect(loadSettings(store)).toEqual({
       mode: 'shelf',
       stoneSet: 'riichi',
       upsideDown: false,
       back: 'riichi',
       padding: false,
+      highlight: false,
     });
   });
 
@@ -318,6 +332,7 @@ describe('settings', () => {
       upsideDown: true,
       back: 'plain',
       padding: true,
+      highlight: true,
     });
     expect(() => saveSetting(blocked, 'upsideDown', false)).not.toThrow();
   });
