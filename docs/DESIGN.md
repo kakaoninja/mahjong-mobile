@@ -139,6 +139,7 @@ A switch on the start screen turns upside-down stones off for new games. It is o
   One page shows at a time, and pages change with a swipe animation *(default: 300 ms)*. The two inner pages have a button "Back".
   *(default)* "Theme" is offered only during a game, as the start screen already shows it.
   During a game its first page also has a red button "Back to main menu". It leads to the start screen without asking for confirmation.
+- The phone's "back" (swipe or button) opens the menu, on the start screen and in a game. With the menu open, it closes it. It does not leave the app.
 - All overlays are centred on the screen: the start screen's card, the menu on every page, and the result panel.
 - The statistics cover only the currently selected mode, named above the table: its six levels with their played and won games.
 
@@ -170,8 +171,9 @@ From top to bottom:
 
 **The theme controls** are the same here and on the menu's "Theme" page. A change shows at once on the background or on the table:
 
-1. The switch "Backface padding".
-2. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
+1. The switch "Selection highlight", on by default (see "Classic: selection and pairs").
+2. The switch "Backface padding".
+3. The seven backs as small stones without any text. Tapping one selects it; the chosen one is outlined.
    Each is centred together with its visible side, so the space around it is even. Each has an accessible name for screen readers. *(default)*
 
 - Nothing in it is greyed out, hidden or moved when upside-down stones are off.
@@ -187,7 +189,7 @@ From top to bottom:
 
 ## Look and feel
 
-- Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back and its padding, nothing else.
+- Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
   A shadow only falls on lower layers and the table, never on stones of the same height.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
@@ -226,6 +228,7 @@ From top to bottom:
 
 **Selected stone:** it lifts by half a layer and gets a 3px warm outline around its face, inside its edge; its side has the same colour, dimmed. It is drawn over the side edges of the stones one layer up, but not over the stones right of and below it in its own layer. Once it is matched, the pair is drawn over those too. An upside-down stone lifts first, then flips.
 It comes down again when it is deselected or has turned back. In Shelf mode a flipped stone is neither lifted nor outlined.
+With the switch "Selection highlight" off, it only lifts: no outline, no coloured side.
 
 **Removing a pair:**
 
@@ -233,8 +236,9 @@ It comes down again when it is deselected or has turned back. In Shelf mode a fl
 2. Both stones rise to one layer above the highest layer now on the board. They start and arrive together, also from different layers. 0.2 s.
    **Rule: rising is only straight up**, with no movement towards the partner. As everywhere on the board, one layer up is drawn as a small shift up and left.
 3. Only if they are too close for a visible clank, they move slightly apart. *(default: until the facing edges are 0.4 stone widths apart)*
-4. They speed up towards each other evenly and clank at the midpoint between them. A longer way takes longer, but less than in proportion:
-   short ways accelerate harder than long ones.
+4. They speed up towards each other until they clank at the midpoint between them: hardest at the start, but never coasting.
+   Every pair starts with the same acceleration, near or far, so a far pair is never slower than a near one at the same moment and clanks faster.
+   *(default: 0.15 s times the square root of the way in stone widths)*
 5. They bounce off as from a mirror: the movement towards each other reverses, the movement along the touching edges continues.
    The bounce is 1x as far as in Shelf mode for the slowest clank, up to 2x for the fastest the board allows. The fade is as in Shelf mode.
 
@@ -263,7 +267,7 @@ Backface padding is a switch, on by default. It works for all seven.
 ## Remembered on the device
 
 - The running game, saved after every move, with the selected stone in Classic.
-- Mode, stone set, back, backface padding, and whether new games have upside-down stones.
+- Mode, stone set, back, backface padding, selection highlight, and whether new games have upside-down stones.
 - Games played and won, per mode and level, not split by stone set. *(default)* Every finished game counts, including a "Try again". A game left with "Back to main menu" does not count.
 
 | | New players | Existing players |
@@ -271,10 +275,11 @@ Backface padding is a switch, on by default. It works for all seven.
 | Mode | Classic | Shelf |
 | Stone set | Traditional | Traditional |
 | Back, padding | Plain light blue, on | Plain light blue, on |
+| Selection highlight | On | On |
 
 - An existing player is someone with any saved data of this game (`mahjong.game`, `mahjong.stats` or `mahjong.upsideDown`) and no saved mode.
 - This is decided once, at the first start, and saved immediately. Otherwise a new player who finishes a game would look like an existing one at the next start.
-- The mode and the stone set belong to the game: a running game and its "Try again" keep theirs. Back and padding are only looks.
+- The mode and the stone set belong to the game: a running game and its "Try again" keep theirs. Back, padding and selection highlight are only looks.
 - A game saved before there were modes loads as Shelf mode, exactly as it was left, with its old stone count.
 - Statistics from before there were modes belong to Shelf mode and keep counting, although the levels are larger now.
 

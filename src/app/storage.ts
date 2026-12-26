@@ -11,6 +11,7 @@ export const MODE_KEY = 'mahjong.mode';
 export const STONE_SET_KEY = 'mahjong.stones';
 export const BACK_KEY = 'mahjong.back';
 export const PADDING_KEY = 'mahjong.padding';
+export const HIGHLIGHT_KEY = 'mahjong.highlight';
 
 export interface KeyValue {
   getItem(key: string): string | null;
@@ -26,13 +27,14 @@ export interface Count {
 /** Shelf and Classic each have a count per level. */
 export type Stats = Record<Mode, Record<Level, Count>>;
 
-/** What the player chose on the start screen. Mode and stone set belong to a game; back and padding are only looks. */
+/** What the player chose on the start screen. Mode and stone set belong to a game; back, padding and highlight are only looks. */
 export interface Settings {
   mode: Mode;
   stoneSet: StoneSet;
   upsideDown: boolean;
   back: Back;
   padding: boolean;
+  highlight: boolean;
 }
 
 const MODES: readonly Mode[] = ['shelf', 'classic'];
@@ -45,6 +47,7 @@ const KEYS: { readonly [K in keyof Settings]: string } = {
   upsideDown: UPSIDE_DOWN_KEY,
   back: BACK_KEY,
   padding: PADDING_KEY,
+  highlight: HIGHLIGHT_KEY,
 };
 
 /** localStorage, or a memory stand-in when the browser blocks it. The game then lasts only until reload. */
@@ -109,12 +112,14 @@ export function loadSettings(kv: KeyValue): Settings {
   const upsideDown = readJson(kv, UPSIDE_DOWN_KEY);
   const back = readJson(kv, BACK_KEY);
   const padding = readJson(kv, PADDING_KEY);
+  const highlight = readJson(kv, HIGHLIGHT_KEY);
   return {
     mode,
     stoneSet: oneOf(STONE_SETS, savedStoneSet) ? savedStoneSet : 'traditional',
     upsideDown: typeof upsideDown === 'boolean' ? upsideDown : true,
     back: oneOf(BACK_IDS, back) ? back : 'plain',
     padding: typeof padding === 'boolean' ? padding : true,
+    highlight: typeof highlight === 'boolean' ? highlight : true,
   };
 }
 

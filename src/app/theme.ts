@@ -1,8 +1,10 @@
 import { BACKS, applyLook } from '../art/backs';
-import type { Look } from '../art/backs';
 import { E, RATIO, createPiece, style } from '../view/stone';
 import type { Piece } from '../view/stone';
 import type { Settings } from './storage';
+
+/** The settings these controls show and change: the backs, the backface padding and the selection highlight. */
+type ThemeSettings = Pick<Settings, 'back' | 'padding' | 'highlight'>;
 
 /** A swatch: the stone is 28 px wide, in a 38 x 44 px target. It is centred with its visible edge on the right and bottom (and the 1 px line round that). */
 const STONE_W = 28;
@@ -13,7 +15,7 @@ const STEP: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowUp: -1, Arr
 
 export interface Theme {
   /** Shows a changed look on the controls. */
-  sync(look: Look): void;
+  sync(look: ThemeSettings): void;
 }
 
 /** A small back stone for a swatch, placed in its target. */
@@ -41,10 +43,11 @@ function radioKeys<T>(group: HTMLElement, options: readonly { id: T; button: HTM
   });
 }
 
-/** Wires one set of theme controls: the backs and the backface padding. The start screen has one, the menu has another. */
-export function createTheme(panel: HTMLElement, change: <K extends keyof Look>(key: K, value: Settings[K]) => void): Theme {
+/** Wires one set of theme controls: the backs, the backface padding and the selection highlight. The start screen has one, the menu has another. */
+export function createTheme(panel: HTMLElement, change: <K extends keyof ThemeSettings>(key: K, value: Settings[K]) => void): Theme {
   const backs = panel.querySelector<HTMLElement>('.backs')!;
   const padding = panel.querySelector<HTMLInputElement>('input[data-setting="padding"]')!;
+  const highlight = panel.querySelector<HTMLInputElement>('input[data-setting="highlight"]')!;
 
   const swatches = BACKS.map(({ id, label }) => {
     const button = document.createElement('button');
@@ -59,8 +62,9 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof Look>(k
     return { id, button };
   });
 
-  function sync(look: Look) {
+  function sync(look: ThemeSettings) {
     padding.checked = look.padding;
+    highlight.checked = look.highlight;
     for (const { id, button } of swatches) {
       const on = id === look.back;
       button.setAttribute('aria-checked', String(on));
@@ -70,6 +74,7 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof Look>(k
   }
 
   padding.addEventListener('change', () => change('padding', padding.checked));
+  highlight.addEventListener('change', () => change('highlight', highlight.checked));
 
   radioKeys(backs, swatches, (id) => change('back', id));
 

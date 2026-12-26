@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, liveStones, open, openShelf, readGame, readStats, seedGame, tap, tapAt, test } from './helpers';
+import { expect, liveStones, open, openShelf, readGame, readStats, seedGame, tap, tapAt, test, waitLanded } from './helpers';
 
 /** The start card, with its levels, switches and back choice. */
 const card = (page: Page) => page.locator('.choice');
@@ -85,7 +85,7 @@ test.describe('start screen', () => {
     const rows = await card(page)
       .locator('.options > label, .theme > *')
       .evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.text')?.textContent ?? 'Back', top: el.getBoundingClientRect().top })));
-    expect(rows.map((r) => r.name)).toEqual(['Classic mode', 'Upside-down stones', 'Backface padding', 'Back', 'Traditional']);
+    expect(rows.map((r) => r.name)).toEqual(['Classic mode', 'Upside-down stones', 'Selection highlight', 'Backface padding', 'Back', 'Traditional']);
     for (let i = 1; i < rows.length; i++) expect(rows[i].top).toBeGreaterThan(rows[i - 1].top);
     // The three switches at the top are evenly spaced.
     expect(rows[2].top - rows[1].top).toBeCloseTo(rows[1].top - rows[0].top, 0);
@@ -437,8 +437,80 @@ test.describe('stone set', () => {
     await openMenu(page);
     await menuTheme(page).click();
     await expectOnlyPage(page, 'theme');
-    await expect(menuPage(page, 'theme').getByRole('switch')).toHaveCount(1);
+    await expect(menuPage(page, 'theme').getByRole('switch')).toHaveCount(2);
     await expect(menuPage(page, 'theme').getByRole('radio')).toHaveCount(7);
+  });
+});
+
+test.describe('selection highlight', () => {
+  test('in the menu, turning the selection highlight off removes the outline and keeps the selection, and it stays off after a reload', async ({ page }) => {
+    await open(page, seedGame({ mode: 'classic', faces: [7, 7], spread: true }));
+    await tap(page.locator('.table-host [data-stone="0"]'));
+    await waitLanded(page);
+    // Stone 0 is selected; stone 1 is not, and gives the side of an unselected stone.
+    const looks = () =>
+      page.locator('.table-host .stone[data-stone="0"], .table-host .stone[data-stone="1"]').evaluateAll((els) =>
+        els.map((el) => {
+          const cs = getComputedStyle(el);
+          return {
+            selected: el.hasAttribute('data-selected'),
+            side: cs.getPropertyValue('--side').trim(),
+            outline: getComputedStyle(el.querySelector('.body')!, '::after').content,
+            transform: [cs.transform, cs.translate],
+          };
+        }),
+      );
+    const [selected, other] = await looks();
+    expect(selected).toMatchObject({ selected: true });
+    expect(selected.outline).not.toBe('none');
+    expect(selected.side).not.toBe(other.side);
+    await openMenu(page);
+    await menuTheme(page).click();
+    await expectOnlyPage(page, 'theme');
+    await menuPage(page, 'theme').locator('.switch', { hasText: 'Selection highlight' }).click();
+    await expect(page.locator('#app')).toHaveAttribute('data-highlight', 'off');
+    const [off, plain] = await looks();
+    expect(off).toEqual({ ...selected, outline: 'none', side: other.side });
+    expect(plain).toEqual(other);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.locator('#app')).toHaveAttribute('data-highlight', 'off');
+    expect(await looks()).toEqual([off, plain]);
+  });
+});
+
+test.describe('back gesture', () => {
+  test('on the start screen, back opens the menu, a second back closes it, and a third opens it again', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeHidden();
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeVisible();
+  });
+
+  test('in a running game, back opens the menu with Back to main menu, and closing it leaves the game as it was', async ({ page }) => {
+    await open(page, seedGame({ mode: 'classic', faces: [7, 7, 8], upsideDown: [2] }));
+    const before = await readGame(page);
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole('button', { name: 'Back to main menu' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toBeHidden();
+    await expect(page.locator('.table-host')).toBeVisible();
+    expect(await readGame(page)).toEqual(before);
+  });
+
+  test('back works after a reload', async ({ page }) => {
+    await open(page);
+    await page.reload();
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeHidden();
+    await page.evaluate(() => history.back());
+    await expect(menu(page)).toBeVisible();
   });
 });
 

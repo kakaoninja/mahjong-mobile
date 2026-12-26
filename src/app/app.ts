@@ -4,6 +4,7 @@ import { generateDeal } from '../game/deal';
 import * as rules from '../game/rules';
 import type { GameState, MoveResult } from '../game/types';
 import { createTable } from '../view/table';
+import { onBack } from './back';
 import { createMenu } from './menu';
 import { createScatter } from './scatter';
 import { createStart } from './start';
@@ -13,6 +14,11 @@ import type { Settings } from './storage';
 
 /** A tap that moves stones to the holder is ignored this soon after the last one that did. Shelf mode only. */
 const HOLDER_GAP_MS = 150;
+
+/** The selection highlight is a look too: the stones read it from the app element, as they read the back. */
+function applyHighlight(el: HTMLElement, settings: Settings): void {
+  el.dataset.highlight = settings.highlight ? 'on' : 'off';
+}
 
 export function startApp(app: HTMLElement): void {
   const find = <T extends Element>(selector: string) => app.querySelector<T>(selector)!;
@@ -28,12 +34,14 @@ export function startApp(app: HTMLElement): void {
   // First, before anything is saved: loadSettings decides new or existing player and saves that choice.
   const settings: Settings = loadSettings(store);
   applyLook(app, settings);
+  applyHighlight(app, settings);
   let game: GameState | null = loadGame(store);
 
   function change<K extends keyof Settings>(key: K, value: Settings[K]) {
     settings[key] = value;
     saveSetting(store, key, value);
     applyLook(app, settings);
+    applyHighlight(app, settings);
     start.sync(settings);
     for (const theme of themes) theme.sync(settings);
     // A new mode has other room for the stones, so they are scattered again.
@@ -64,13 +72,20 @@ export function startApp(app: HTMLElement): void {
     },
   });
   const menuButton = find<HTMLButtonElement>('.menu-button');
-  const openMenu = createMenu(find<HTMLDialogElement>('dialog'), store, () => {
+  const dialog = find<HTMLDialogElement>('dialog');
+  const openMenu = createMenu(dialog, store, () => {
     // The game is gone and not counted: only finished games are.
     clearGame(store);
     toStart();
   });
   // A running game shows its own mode; otherwise the mode setting.
-  menuButton.addEventListener('click', () => openMenu(game ? game.deal.mode : settings.mode, game !== null));
+  const showMenu = () => openMenu(game ? game.deal.mode : settings.mode, game !== null);
+  menuButton.addEventListener('click', showMenu);
+  // The system back gesture closes the menu if it is open, and opens it otherwise.
+  onBack(() => {
+    if (dialog.open) dialog.close();
+    else showMenu();
+  });
 
   function move(next: MoveResult) {
     if (!game || next.events.length === 0) return;
