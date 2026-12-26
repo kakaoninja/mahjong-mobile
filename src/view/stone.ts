@@ -292,39 +292,3 @@ export function uncut(p: Piece) {
   cuts.delete(p);
   p.shadow.style.removeProperty('--lit');
 }
-
-/** The shades of a stone that depend on its neighbours: the notches on its side and the cuts in its soft shadow. */
-export interface Shades {
-  crease: string;
-  lit: string;
-}
-
-export function shadesOf(p: Piece): Shades {
-  return { crease: p.el.style.getPropertyValue('--crease'), lit: p.shadow.style.getPropertyValue('--lit') };
-}
-
-/** Lets the shades that a stone has got since `old` come in gradually: what it showed before lies over them and fades. It moves with the stone. */
-export function fadeShades(p: Piece, old: Shades, ms: number, easing: string) {
-  const now = shadesOf(p);
-  const fade = (over: HTMLElement, into: HTMLElement) => {
-    into.append(over);
-    over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' });
-    window.setTimeout(() => over.remove(), ms);
-  };
-  if (now.crease !== old.crease) {
-    // The side and its outline with the old notches.
-    const over = document.createElement('div');
-    over.className = 'was';
-    over.append(p.el.querySelector('.body')!.cloneNode(false));
-    over.style.setProperty('--crease', old.crease || 'none');
-    fade(over, p.el);
-  }
-  if (now.lit !== old.lit) {
-    // The soft shadow, only where one of the two is cut: together, even-odd, the cuts are where they differ.
-    const holes = (lit: string) => lit.slice(lit.indexOf('Z') + 1, -2);
-    const over = p.shadow.querySelector('.cast')!.cloneNode(true) as HTMLElement;
-    over.style.setProperty('--lit', `path(evenodd, "M0 0Z${old.lit && holes(old.lit)}${now.lit && holes(now.lit)}")`);
-    over.style.setProperty('--cut', 'inset(100%)');
-    fade(over, p.shadow);
-  }
-}

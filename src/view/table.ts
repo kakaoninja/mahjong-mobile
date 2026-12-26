@@ -3,7 +3,7 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
-import { E, K, RADIUS, RATIO, type Piece, type Side, type VisibleSide, createPiece, drop, fadeShades, layer, shadeSides, shadesOf, snap, style, translate, uncut, visibleSides } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Side, type VisibleSide, createPiece, drop, layer, shadeSides, snap, style, translate, uncut, visibleSides } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. */
@@ -33,19 +33,6 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** The shades between a released stone and its neighbours come in during this time, just before it reaches its place. */
-const SHADE_MS = 100;
-const SHADE_EASE = 'ease-in';
-/** TEMPORARY: the glide of a released stone is this many times slower, to look at it. */
-const SLOW = 10;
-/** The face of a released stone joins its layer this close to its place. EASE ends so softly that it seems to lie still long before MS is over. */
-const JOIN_PX = 2;
-/** When a way of `px` pixels in MS with EASE has only `rest` pixels left. */
-function timeUntil(px: number, rest: number): number {
-  // EASE at its parameter s: 1 - (1 - s)³ of the way, at the time below.
-  const s = 1 - Math.cbrt(rest / Math.max(px, rest));
-  return MS * (3 * (1 - s) ** 2 * s * 0.22 + 3 * (1 - s) * s ** 2 * 0.36 + s ** 3);
-}
 /** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
 /** A flip eases out gently. With EASE it would be past its side after two or three frames. */
@@ -362,10 +349,8 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones that still lie above the board on their way back, each with what ends that. A timer does it: Firefox can deliver animation events late. */
+  /** Released stones that still lie above the board on their way back, each with what ends that. */
   const returning = new Map<number, () => void>();
-  /** The grabbed stone and the released ones that are not close to their place yet: their neighbours are shaded as if they were gone. */
-  const away = new Set<number>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
@@ -403,7 +388,7 @@ export function createTable(
     return `path(evenodd, "${path}")`;
   }
 
-  /** Whether a stone is grabbed or on its way back: then it lies above the board. */
+  /** Whether a stone is grabbed or on its way back: then it lies above the board, and its neighbours are shaded as if it were gone. */
   const raised = (stone: number) => peek?.stone === stone || returning.has(stone);
 
   /** Puts a stone into its place in the drawing order. */
@@ -417,23 +402,19 @@ export function createTable(
     p.shadow.style.setProperty('--cut', clip);
   }
 
-  /** Shades a stone for its place. */
-  function shade(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+  /** Puts a stone that is not raised into its place in the drawing order, and shades it there. */
+  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+    order(p, state, g, stone, sp);
     const lifted = selectedOf(state) === stone;
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
     shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
   }
 
-  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
-    order(p, state, g, stone, sp);
-    shade(p, state, g, stone, sp);
-  }
-
-  /** Finds the visible sides of the stones on the board, where they rest, without those that are away. Every update does so before it settles the stones. */
+  /** Finds the visible sides of the stones on the board, where they rest, without the raised ones. Every update does so before it settles the stones. */
   function updateSides(state: GameState, g: Geo) {
     const lying = state.deal.positions.flatMap((_, s) => {
       const sp = spotOf(state, s);
-      return sp?.place === 'board' && !away.has(s) ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
+      return sp?.place === 'board' && !raised(s) ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
     });
     // The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game.
     const top = Math.max(...state.deal.positions.map(([z]) => z));
@@ -508,7 +489,6 @@ export function createTable(
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
     returning.get(stone)?.();
-    away.add(stone);
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
@@ -520,20 +500,17 @@ export function createTable(
   /**
    * Ends a peek. With glide, the stone returns to its place; otherwise the next update places it.
    * Only its face glides over all others. Its side does so in the stone's own layer, on a copy of the stone, so that it always lies under the faces of its neighbours.
-   * Its shadow is in its layer from the start. The shades between it and its neighbours come in just before it arrives.
+   * Its shadow is in its layer from the start. The shades between it and its neighbours are drawn at once when it arrives.
    */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
     peek = null;
+    if (!glide) return;
     const { stone, piece } = p;
     const sp = shown && spotOf(shown, stone);
-    if (!glide || !sp) {
-      away.delete(stone);
-      return;
-    }
+    if (!sp) return;
     const g = measure(root, shown!.deal);
-    const from = currentPixel(piece.el);
     const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
     order(piece, shown!, g, stone, sp);
     const under = piece.el.cloneNode(true) as HTMLElement;
@@ -546,34 +523,27 @@ export function createTable(
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = 'inset(0 round var(--radius))';
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${MS * SLOW}ms ${EASE}`;
+      el.style.transition = `transform ${MS}ms linear`;
       el.style.transform = translate(left, top);
     }
-    const joinMs = timeUntil(Math.hypot(from.left - left, from.top - top), JOIN_PX) * SLOW;
-    const shadeMs = Math.min(SHADE_MS * SLOW, joinMs);
-    const shading = window.setTimeout(() => {
-      const state = shown!;
-      const g = measure(root, state.deal);
-      const old = new Map([...els.values()].map((p) => [p, shadesOf(p)]));
-      away.delete(stone);
-      reshade(state, g);
-      shade(piece, state, g, stone, sp);
-      const side = { el: under, shadow: piece.shadow };
-      for (const name of ['--crease', '--ring']) under.style.setProperty(name, piece.el.style.getPropertyValue(name));
-      for (const [p, was] of old) fadeShades(p === piece ? side : p, was, shadeMs, SHADE_EASE);
-    }, joinMs - shadeMs);
-    const joining = window.setTimeout(() => {
-      returning.get(stone)!();
-      order(piece, shown!, measure(root, shown!.deal), stone, sp);
-    }, joinMs);
     // Also when it is grabbed again or moved on by a tap.
-    returning.set(stone, () => {
-      window.clearTimeout(shading);
-      window.clearTimeout(joining);
+    const end = () => {
       returning.delete(stone);
-      away.delete(stone);
       under.remove();
-    });
+    };
+    returning.set(stone, end);
+    // Looks where the stone is: a timer alone can be a frame early, and Firefox can deliver animation events late.
+    const arrive = () => {
+      if (returning.get(stone) !== end) return;
+      const at = currentPixel(piece.el);
+      if (Math.hypot(at.left - left, at.top - top) > 0.5) {
+        requestAnimationFrame(arrive);
+        return;
+      }
+      end();
+      reshade(shown!, measure(root, shown!.deal));
+    };
+    window.setTimeout(arrive, MS);
   }
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */

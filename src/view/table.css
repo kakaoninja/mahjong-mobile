@@ -175,20 +175,6 @@
   content: none;
 }
 
-/* The side of a stone and its outline as they were, fading over the new ones: see fadeShades in stone.ts. */
-.was {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-  box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 22%, var(--side));
-  clip-path: var(--ring, none);
-  pointer-events: none;
-}
-
-.was > .body {
-  background: none;
-}
-
 /* The shade beside the corners of neighbouring stones, on the side of the stone only: see crease in stone.ts. */
 .body::before {
   content: '';
