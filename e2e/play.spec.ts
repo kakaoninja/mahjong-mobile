@@ -1011,11 +1011,15 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
   expect(await shades()).toEqual([['2', 2]]);
   const lifted = await corners();
   expect(lifted).toBeGreaterThan(0);
+  // Its neighbours reach only half way up its side, so the shades fade out there.
+  const fade = () => page.locator('.table-host .stone[data-stone="2"] .body').evaluate((el) => getComputedStyle(el, '::before').maskImage);
+  expect(await fade()).toContain('linear-gradient');
   // Down again, it lies under the real shadow.
   await tap(page.locator('.table-host .stone[data-stone="2"]'));
   await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
   expect(await shades()).toEqual([]);
   expect(await corners()).toBe(lifted);
+  expect(await fade()).toBe('none');
 });
 
 test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {

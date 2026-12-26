@@ -223,6 +223,7 @@ const LIFTED = 2 / 3;
  * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
  * They lie on the same slant on a lifted stone, as it moves along it. There they are lighter, and shadeOver adds more shades.
+ * The other stones reach only half way up its side, so there the shades end (--fade).
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
@@ -286,6 +287,10 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
     put(p.el, '--crease', '');
     return;
   }
+  // From the face down to where the faces of the other stones meet the side. Softly, or it would be a line along the side.
+  const up = me ? me.left - own.left : 0;
+  const fade = (to: string, from: number) => `linear-gradient(to ${to}, transparent ${px(from + up * 0.5)}px, #000 ${px(from + up * 1.1)}px)`;
+  put(p.el, '--fade', up > 0 ? `${fade('right', w)}, ${fade('bottom', RATIO * w)}` : '');
   const ring = [outline(w, e + 1, 0.6), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
   put(p.el, '--ring', `path(evenodd, "${ring.join('')}")`);
   put(p.el, '--crease', shades.join());
