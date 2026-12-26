@@ -287,15 +287,22 @@ const RISE_MS = 200;
 const K = 0.09;
 
 test.describe('pair animation', () => {
-  test('a selected stone is over the layer above, but cut where its own layer hides it; a matched pair is whole and over its layer from the tap on', async ({ page }) => {
+  test('a selected stone and its shadow are over the layer above, but cut where its own layer hides it; a matched pair is whole and over its layer from the tap on', async ({ page }) => {
     await open(page, withPositions(classic({ faces: [5, 6, 5, 7], upsideDown: [2] }), [[0, 0, 0], [0, 2, 0], [0, 0, 4], [0, 2, 4]]));
-    const clip = (s: number) => stone(page, s).evaluate((el) => getComputedStyle(el).clipPath);
-    const z = (s: number) => stone(page, s).evaluate((el) => Number(getComputedStyle(el).zIndex));
+    const look = (s: number) =>
+      stone(page, s).evaluate((el) => {
+        const { m41: x, m42: y } = new DOMMatrixReadOnly((el as HTMLElement).style.transform);
+        return { x, y, w: (el as HTMLElement).offsetWidth, clip: getComputedStyle(el).clipPath, z: Number(getComputedStyle(el).zIndex), shadowZ: Number(getComputedStyle(el.previousElementSibling!).zIndex) };
+      });
+    const rest = await look(0);
     await tap(stone(page, 0));
     await selected(page, 0);
-    expect(await z(0)).toBe(1000);
-    expect(await clip(0)).toContain('path');
-    expect(await clip(1)).toBe('none');
+    const up = await look(0);
+    expect(up).toMatchObject({ z: rest.z + 1000, shadowZ: rest.shadowZ + 1000 });
+    expect(Math.abs(rest.x - up.x - (K / 2) * rest.w - 1)).toBeLessThan(1);
+    expect(Math.abs(rest.y - up.y - (K / 2) * rest.w - 1)).toBeLessThan(1);
+    expect(up.clip).toContain('path');
+    expect((await look(1)).clip).toBe('none');
     await tap(stone(page, 2));
     // At 0 ms the flip has not begun; at 150 ms it runs; at 350 ms the pair rises.
     const over = await page.evaluate(() => {

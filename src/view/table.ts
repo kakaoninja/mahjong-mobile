@@ -61,8 +61,10 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
-/** Classic: a lifted stone is drawn one layer higher, so that the side edges of the stones up there do not cover it. See liftedClip for its own layer. */
+/** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
+/** Classic: how far a lifted stone moves up and left, in px: half a layer, and the 1 px outline that would hide a part of it. */
+const liftOf = (g: Geo) => (K / 2) * g.w + 1;
 /** Classic: a removed pair rises to one layer above the board in this time. */
 const RISE_MS = 200;
 /** Classic: two stones closer than this (edge to edge, in stone widths) move apart first, in APART_MS. */
@@ -356,16 +358,16 @@ export function createTable(
   /** Where a stone rests: always on whole device pixels. Lifted, it is half a layer higher, up and left. */
   function pixel(g: Geo, sp: Spot, lifted = false): { left: number; top: number } {
     if (sp.place === 'holder') return holderPixel(g, sp.slot);
-    const lift = lifted ? K / 2 : 0;
+    const lift = lifted ? liftOf(g) : 0;
     return {
-      left: snap(g.boardLeft + (sp.x / 2 - sp.z * K - lift) * g.w),
-      top: snap(g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K - lift) * g.w),
+      left: snap(g.boardLeft + (sp.x / 2 - sp.z * K) * g.w - lift),
+      top: snap(g.boardTop + ((sp.y * RATIO) / 2 - sp.z * K) * g.w - lift),
     };
   }
 
   /**
    * Classic: a lifted stone is drawn a layer higher, but it is only half a layer up: the stones right of and below it in its own layer
-   * still hide its side edge. This clip cuts their faces out of it.
+   * still hide the lower part of its side. This clip cuts their faces out of it, and out of the outline and the darkest shadow (--cut).
    */
   function liftedClip(state: GameState, g: Geo, stone: number): string {
     const sp = spotOf(state, stone)!;
@@ -385,10 +387,14 @@ export function createTable(
   /** Puts a stone that is not peeked into its place in the drawing order. */
   function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
     const lifted = selectedOf(state) === stone;
-    layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
-    p.el.style.clipPath = lifted ? liftedClip(state, g, stone) : '';
+    const up = lifted ? LIFT_Z : 0;
+    layer(p, zOf(sp) + up, shadowOf(sp) + up);
+    p.shadow.classList.toggle('lifted', lifted);
+    const clip = lifted ? liftedClip(state, g, stone) : '';
+    p.el.style.clipPath = clip;
+    p.shadow.style.setProperty('--cut', clip);
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
-    shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z }, sides, g.w);
+    shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
   }
 
   /** Finds the visible sides of the stones on the board, where they rest. Every update does so before it settles the stones. */
@@ -410,15 +416,22 @@ export function createTable(
    */
   function leave(p: Piece, before: Spot, z: number, steps: Step[], startMs: number, arrival: number, contact: number) {
     delete p.el.dataset.place;
+    // A selected stone is lifted already, and one that turns over lifts first: the shadow falls from there.
+    const classic = shown!.deal.mode === 'classic';
+    const lifted = classic && (startMs > 0 || 'selected' in p.el.dataset);
+    if (lifted && !('selected' in p.el.dataset)) uncut(p);
     delete p.el.dataset.selected;
     p.el.style.clipPath = '';
     p.el.classList.add('fading');
     fading.add(p);
-    layer(p, z, shadowOf(before));
+    layer(p, z, shadowOf(before) + (lifted ? LIFT_Z : 0));
+    p.shadow.classList.toggle('lifted', lifted);
     // Higher up, the shadow falls on more stones. A second shadow there takes over during the glide, so that nothing jumps.
     const high = p.shadow.cloneNode(true) as HTMLElement;
     high.style.zIndex = String(LEAVING_Z - 2);
     high.style.removeProperty('--lit');
+    high.style.removeProperty('--cut');
+    high.classList.toggle('lifted', classic);
     p.el.style.removeProperty('--crease');
     root.append(high);
     const raisedShadow: Piece = { el: high, shadow: high };
@@ -431,8 +444,8 @@ export function createTable(
     p.el.animate([{ opacity: 1 }, ...end], options);
     p.shadow.animate([{ opacity: 1 }, { offset: at(startMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
     high.animate([{ opacity: 0 }, { offset: at(startMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, ...end], options);
-    // During a flip, the pair stays in its own layer; in Classic it is lifted already.
-    const flipZ = String(zOf(before) + (shown!.deal.mode === 'classic' ? LIFT_Z : 0));
+    // During a flip, the pair stays in its own layer; in Classic it is lifted.
+    const flipZ = String(zOf(before) + (lifted ? LIFT_Z : 0));
     if (startMs > 0) p.el.animate([{ zIndex: flipZ }, { zIndex: flipZ }], { duration: startMs });
     high.animate(way, options);
     animate(p, way, way, options).onfinish = () => {
@@ -456,6 +469,7 @@ export function createTable(
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
     piece.el.style.clipPath = '';
+    piece.shadow.style.removeProperty('--cut');
   }
 
   /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
@@ -528,7 +542,7 @@ export function createTable(
 
     /** The steps of one stone of the pair. A stone that turns over lifts first, then flips where it lies (it turns: `turns`). */
     const stepsOf = (s: number, from: Pixel, turns: boolean): Step[] => {
-      const lift = { left: from.left - (K / 2) * g.w, top: from.top - (K / 2) * g.w };
+      const lift = { left: from.left - liftOf(g), top: from.top - liftOf(g) };
       const steps = [stepAt(0, from, turns ? EASE : IN_OUT_EASE)];
       if (turns) steps.push(stepAt(LIFT_MS, lift, IN_OUT_EASE));
       if (start > 0) steps.push(stepAt(start, turns ? lift : from, IN_OUT_EASE));

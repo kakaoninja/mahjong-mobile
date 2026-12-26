@@ -87,6 +87,19 @@
   box-shadow: calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.35);
 }
 
+/* Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it, but not on the neighbours in its own layer (--cut). */
+.shadow.lifted .cast::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+  /* The gradient, over an even 25% that covers the whole strip: its light end is not white. Together they are 70% at the darkest. */
+  box-shadow:
+    calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.25) 0 rgba(0, 0, 0, 0.6),
+    calc(var(--edge, 3px) * 1.5 + 1px) calc(var(--edge, 3px) * 1.5 + 1px) 4px 2px rgba(0, 0, 0, 0.25);
+  clip-path: var(--cut, none);
+}
+
 /* The tight shadow and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
 .tight::before {
   box-shadow:
@@ -95,6 +108,7 @@
 }
 
 .tight::after {
+  clip-path: var(--cut, none);
   box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 22%, var(--side));
 }
 
