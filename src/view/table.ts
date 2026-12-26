@@ -648,6 +648,7 @@ export function createTable(
     const classic = next.deal.mode === 'classic';
     root.style.setProperty('--edge', `${E * g.w}px`);
     root.style.setProperty('--stone', `${g.w}px`);
+    root.style.setProperty('--dot', `${1 / devicePixelRatio}px`);
     positionSlots(g, classic);
     if (peek && prev && !sameSpot(spotOf(prev, peek.stone), spotOf(next, peek.stone))) endPeek(false);
 
