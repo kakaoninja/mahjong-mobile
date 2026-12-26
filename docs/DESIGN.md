@@ -199,7 +199,7 @@ From top to bottom:
   A side is shaded at the corners where it meets other stones of its layer, like ambient occlusion: narrow, starting softly and getting darker into the corner. It runs on over the sides below in a pile:
   - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and 2 to 3px on the side of that next stone.
   - Where a stone sticks out at its left or upper end, two sides meet in an inner corner: both are darker there, the bottom side a bit more.
-  - The gaps between rounded corners are dark.
+  - The gaps between rounded corners are dark, also where a stone starts in the middle of a side. The shade fades out from there over the side.
   The bottom outline is a darker tone of the side's own colour.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
