@@ -984,3 +984,16 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
   await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
   expect(await shades()).toEqual([]);
 });
+
+test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {
+  // A pile of three with another one half a stone further right in front of it, and a pile of two alone.
+  const pile = (x: number, y: number, n: number) => Array.from({ length: n }, (_, z) => [z, x, y] as const);
+  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2, 3, 3], mode: 'classic' });
+  await open(page, { ...row, deal: { ...row.deal, positions: [...pile(0, 0, 3), ...pile(1, 2, 3), ...pile(6, 0, 2)] } });
+  await expect(liveStones(page)).toHaveCount(8);
+  const shaded = await liveStones(page).evaluateAll((els) =>
+    els.filter((el) => el.querySelector('.shade')).map((el) => [(el as HTMLElement).dataset.stone, getComputedStyle(el.querySelector('.shade')!).boxShadow.split('rgba').length - 1]),
+  );
+  // Each of the three gets the four shadows of one stone.
+  expect(shaded.sort()).toEqual([['0', 4], ['1', 4], ['2', 4]]);
+});

@@ -169,7 +169,7 @@
   pointer-events: none;
 }
 
-/* The shadows of higher neighbours on a lifted stone: see shadeLifted in stone.ts. */
+/* The shadows of neighbours on a lifted stone or on the side of a pile: see shadeOver in stone.ts. */
 .shade {
   position: absolute;
   top: 0;

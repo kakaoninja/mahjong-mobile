@@ -193,6 +193,7 @@ From top to bottom:
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
   A stone only casts its shadow on the layer directly below it, and the bottom layer on the table. Never further down, nor on stones of the same height.
   Stacked stones lie flush, so a stone casts no shadow on the sides of those under it, nor on those of other stones with something on them.
+  Only where a neighbouring pile sticks out at the right end of a bottom side, or at the lower end of a right side, its top stone shades that corner, evenly from the top layer of the shaded pile to the lowest.
   Instead, sides darken downwards in one gradient from layer to layer, and all sides in one layer look the same. In the top layer of the deal they have one even colour.
   The short bottom side is a little darker than the long right side, as if light came from one direction.
   The soft shadow has the outline of the whole stone, face and side together, a little larger, and is equally dark all round.
