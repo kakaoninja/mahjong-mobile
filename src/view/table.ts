@@ -347,8 +347,8 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones on their way back, each with the animation that keeps it above all others until it is one layer above its place. */
-  const returning = new Map<number, Animation>();
+  /** Released stones on their way back, each with the timer of its next step. No animation events here: Firefox can deliver them late, and the stone would hang one layer up. */
+  const returning = new Map<number, number>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
@@ -389,8 +389,8 @@ export function createTable(
   /** Whether a stone is grabbed or on its way back: then it lies above the board, not among its old neighbours. */
   const raised = (stone: number) => peek?.stone === stone || returning.has(stone);
 
-  /** Puts a stone that is not raised into its place in the drawing order. */
-  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+  /** Puts a stone into its place in the drawing order. */
+  function order(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
     const lifted = selectedOf(state) === stone;
     const up = lifted ? LIFT_Z : 0;
     layer(p, zOf(sp) + up, shadowOf(sp) + up);
@@ -398,6 +398,12 @@ export function createTable(
     const clip = lifted ? liftedClip(state, g, stone) : '';
     p.el.style.clipPath = clip;
     p.shadow.style.setProperty('--cut', clip);
+  }
+
+  /** Puts a stone that is not raised into its place in the drawing order, and shades it there. */
+  function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
+    order(p, state, g, stone, sp);
+    const lifted = selectedOf(state) === stone;
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
     shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
   }
@@ -497,21 +503,26 @@ export function createTable(
     const { stone, piece } = p;
     const sp = shown && spotOf(shown, stone);
     if (!sp) return;
-    const held = (z: number): Keyframe[] => [{ zIndex: String(z), clipPath: 'none' }, { zIndex: String(z), clipPath: 'none' }];
-    const back = animate(piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
-    returning.set(stone, back);
+    /** Runs the next step of the way back, unless the stone was grabbed again or moved on by a tap. */
+    const after = (ms: number, step: (state: GameState, g: Geo) => void) => {
+      const timer = window.setTimeout(() => {
+        if (returning.get(stone) === timer) step(shown!, measure(root, shown!.deal));
+      }, ms);
+      returning.set(stone, timer);
+    };
+    layer(piece, RETURN_Z, RETURN_Z - 1);
     const above = pixel(measure(root, shown!.deal), { ...sp, z: sp.z + 1 });
     style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(above.left, above.top) });
-    back.onfinish = () => {
-      // Grabbed again, or moved on by a tap.
-      if (returning.get(stone) !== back) return;
-      returning.delete(stone);
-      const state = shown!;
-      const g = measure(root, state.deal);
-      reshade(state, g);
+    after(MS, (state, g) => {
+      order(piece, state, g, stone, sp);
       const { left, top } = pixel(g, sp, selectedOf(state) === stone);
       style(piece, { transition: `transform ${LIFT_MS}ms ${EASE}`, transform: translate(left, top) });
-    };
+      // The shades fit the resting stone only: any earlier they would move with it.
+      after(LIFT_MS, (state, g) => {
+        returning.delete(stone);
+        reshade(state, g);
+      });
+    });
   }
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
