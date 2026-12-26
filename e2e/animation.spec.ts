@@ -4,12 +4,11 @@ import type { GameState } from '../src/game/types';
 import { centre, emptyPoint, expect, glideMs, openShelf, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
 import type { Page } from '@playwright/test';
 
-/** The way back from a peek and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
+/** The way back from a peek (at most, see wayBack) and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
 const MS = 300;
 const FLIP_MS = 200;
 const EASE = [0.22, 1, 0.36, 1] as const;
 const IN_OUT_EASE = [0.45, 0, 0.55, 1] as const;
-const RETURN_EASE = [0.3333, 0.5, 0.6667, 0.8333] as const;
 /** CSS ease-out. */
 const FLIP_EASE = [0, 0, 0.58, 1] as const;
 /** A stone of a new game flies this long. The last one starts after FLY_DOUBLING_MS per doubling of the stones. */
@@ -20,10 +19,12 @@ const EARLIEST = 0.8;
 /** Position against the ease curve at the animation's own time. Dropped frames do not matter here, only rounding does. */
 const TOLERANCE = 0.03;
 
-type Curve = readonly [number, number, number, number];
+type Bezier = readonly [number, number, number, number];
+/** Or the y at a time fraction. */
+type Curve = Bezier | ((t: number) => number);
 
 /** The y of the ease curve at time fraction t (0..1). */
-function easeAt(t: number, [x1, y1, x2, y2]: Curve): number {
+function easeAt(t: number, [x1, y1, x2, y2]: Bezier): number {
   const bezier = (s: number, p1: number, p2: number) => 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s * s * p2 + s ** 3;
   let lo = 0;
   let hi = 1;
@@ -33,6 +34,15 @@ function easeAt(t: number, [x1, y1, x2, y2]: Curve): number {
     else hi = mid;
   }
   return bezier((lo + hi) / 2, y1, y2);
+}
+
+/** The way back of a released stone over `way` stone widths: EASE over MS, but never slower than 2 stone widths per second. */
+function wayBack(way: number): { ms: number; curve: Curve } {
+  const at = (ms: number) => way * easeAt(ms / MS, EASE);
+  let from = 0;
+  while (at(from + 1) - at(from) > 0.002) from++;
+  const ms = from + (way - at(from)) / 0.002;
+  return { ms, curve: (t) => (t * ms < from ? at(t * ms) : at(from) + 0.002 * (t * ms - from)) / way };
 }
 
 /** What moves: the place of the stone, or the angle of a flip, in degrees. A pair is only timed. */
@@ -106,7 +116,7 @@ function check(step: string, t: Track, ms: number, kind: Kind, curve: Curve) {
   expect(t.samples.length, `${step}: drawn frames`).toBeGreaterThan(0);
   for (const { time, at } of t.samples) {
     const progress = ((at[0] - t.from[0]) * dx + (at[1] - t.from[1]) * dy) / (dx * dx + dy * dy);
-    expect(Math.abs(progress - easeAt(time / ms, curve)), `${step}: progress ${progress.toFixed(2)} at ${time.toFixed(0)} ms`).toBeLessThan(TOLERANCE);
+    expect(Math.abs(progress - (typeof curve === 'function' ? curve(time / ms) : easeAt(time / ms, curve))), `${step}: progress ${progress.toFixed(2)} at ${time.toFixed(0)} ms`).toBeLessThan(TOLERANCE);
   }
 }
 
@@ -174,7 +184,9 @@ for (const [name, stones] of [
     // A stone released before its drag was ever drawn has nothing to glide back from.
     await expect.poll(async () => Math.abs((await centre(stone(page, peeked))).y - (at.y - 60))).toBeLessThan(1);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await run('peek', peeked, 'place', MS, press.up, RETURN_EASE);
+    const glide = wayBack(60 / (await stone(page, peeked).evaluate((el) => parseFloat(getComputedStyle(el).width))));
+    expect(glide.ms, 'the way back: shorter than the whole curve').toBeLessThan(MS);
+    await run('peek', peeked, 'place', glide.ms, press.up, glide.curve);
 
     const back = free.find((s) => upsideDown[s]);
     if (back !== undefined) {

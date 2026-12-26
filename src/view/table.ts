@@ -33,8 +33,26 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-/** A released stone slows down evenly, from 1.5 to 0.5 times its average speed: it is still visibly moving when it arrives. */
-const RETURN_EASE = 'cubic-bezier(0.3333, 0.5, 0.6667, 0.8333)';
+/** A released stone never gets slower than this on its way back, in stone widths per ms: the end of EASE would creep. */
+const RETURN_SPEED = 0.002;
+/** The transition of a released stone over `way` stone widths: EASE over MS, until that would be slower than RETURN_SPEED. From there it keeps that speed, so it arrives earlier. */
+function returnTiming(way: number): string {
+  const slowest = RETURN_SPEED / way;
+  const points: { ms: number; share: number }[] = [];
+  let [ms, share] = [0, 0];
+  // The points of EASE and its speed there, along the parameter of the Bezier curve.
+  for (let i = 0; i < 50; i++) {
+    const [s, r] = [i / 50, 1 - i / 50];
+    const speed = (3 * r * r) / (MS * (3 * 0.22 * r * r + 6 * (0.36 - 0.22) * r * s + 3 * (1 - 0.36) * s * s));
+    ms = MS * (3 * 0.22 * r * r * s + 3 * 0.36 * r * s * s + s ** 3);
+    share = 1 - r ** 3;
+    points.push({ ms, share });
+    if (speed <= slowest) break;
+  }
+  const total = ms + (1 - share) / slowest;
+  const stops = points.slice(1).map((p) => `${p.share.toFixed(4)} ${((100 * p.ms) / total).toFixed(2)}%`);
+  return `${total.toFixed(1)}ms linear(${['0', ...stops, '1'].join()})`;
+}
 /** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
 /** A flip eases out gently. With EASE it would be past its side after two or three frames. */
@@ -527,8 +545,10 @@ export function createTable(
     currentPixel(under);
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = 'inset(0 round var(--radius))';
+    const from = currentPixel(piece.el);
+    const timing = returnTiming(Math.hypot(from.left - left, from.top - top) / g.w);
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${MS}ms ${RETURN_EASE}`;
+      el.style.transition = `transform ${timing}`;
       el.style.transform = translate(left, top);
     }
     // Also when it is grabbed again or moved on by a tap.
