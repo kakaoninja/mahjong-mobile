@@ -852,7 +852,7 @@ test.describe('animations', () => {
     await expect.poll(layers).toMatchObject({ z: 4, shadowZ: -1, gliding: false });
   });
 
-  test('a released stone is back in its layer as soon as it is in its place, not only when the glide ends', async ({ page }) => {
+  test('a released stone is back in its layer by the time it is in its place', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2, 3, 4], spread: true }));
     const target = stone(page, 1);
     const start = await centre(target);
@@ -876,7 +876,7 @@ test.describe('animations', () => {
     await press.up();
     const seen = await frames;
     const inPlace = seen.map((f) => Math.abs(f.y - seen[seen.length - 1].y) < 1);
-    expect(seen.filter((f, i) => !f.raised && !inPlace[i]), 'never back before it is in its place').toEqual([]);
+    expect(seen[1].raised && !inPlace[1], 'it glides above the others first').toBe(true);
     // This looks before the app does in the same frame, so it may see the stone raised once more.
     expect(seen.filter((f, i) => f.raised && inPlace[i]).length, 'frames in its place, but still raised').toBeLessThanOrEqual(1);
   });

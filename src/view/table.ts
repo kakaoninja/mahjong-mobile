@@ -36,7 +36,7 @@ const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 /** A released stone never gets slower than this on its way back, in stone widths per ms: the end of EASE would creep. */
 const RETURN_SPEED = 0.002;
 /** The transition of a released stone over `way` stone widths: EASE over MS, until that would be slower than RETURN_SPEED. From there it keeps that speed, so it arrives earlier. */
-function returnTiming(way: number): string {
+function returnTiming(way: number): { ms: number; easing: string } {
   const slowest = RETURN_SPEED / way;
   const points: { ms: number; share: number }[] = [];
   let [ms, share] = [0, 0];
@@ -51,7 +51,7 @@ function returnTiming(way: number): string {
   }
   const total = ms + (1 - share) / slowest;
   const stops = points.slice(1).map((p) => `${p.share.toFixed(4)} ${((100 * p.ms) / total).toFixed(2)}%`);
-  return `${total.toFixed(1)}ms linear(${['0', ...stops, '1'].join()})`;
+  return { ms: total, easing: `linear(${['0', ...stops, '1'].join()})` };
 }
 /** A glide to the holder eases in and out. */
 const IN_OUT_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
@@ -81,8 +81,10 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
-/** A released stone counts as back in its place this close to it, in px. */
-const BACK_PX = 1;
+/** One frame, in ms. */
+const FRAME_MS = 1000 / 60;
+/** At most so long before a released stone lands, its shades are drawn: see drawMs. */
+const MAX_LEAD_MS = 100;
 /** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
 /** Classic: how far a lifted stone moves up and left, in px: half a layer, and the 1 px outline that would hide a part of it. */
@@ -374,6 +376,11 @@ export function createTable(
   let peek: Peek | null = null;
   /** Released stones that still lie above the board on their way back, and what ends that. */
   const returning = new Map<number, () => void>();
+  /**
+   * How long the shades took to reach the screen at the last grab, in ms. The browser moves a gliding stone on its own meanwhile,
+   * so when a stone comes back, they are begun that much earlier, or they would show only after it has landed.
+   */
+  let drawMs = 0;
   /** The stones on the board as last shaded, without the raised ones. */
   let resting: readonly Rest[] = [];
   let press: Press | null = null;
@@ -517,13 +524,16 @@ export function createTable(
     uncut(piece);
     piece.el.style.clipPath = '';
     piece.shadow.style.removeProperty('--cut');
+    const begin = performance.now();
     reshade(state, g);
+    // The second frame begins once the first one is drawn.
+    requestAnimationFrame(() => requestAnimationFrame(() => (drawMs = Math.max(0, performance.now() - begin - FRAME_MS))));
   }
 
   /**
    * Ends a peek. With glide, the stone returns to its place; otherwise the next update places it.
    * Only its face glides over all others. Its side does so in the stone's own layer, on a copy of the stone, so that it always lies under the faces of its neighbours.
-   * Its shadow is in its layer from the start. In the frame in which it is back in its place, it is whole again in its layer, and all shades between it and its neighbours are drawn.
+   * Its shadow is in its layer from the start. As it lands, it is whole again in its layer, and all shades between it and its neighbours are drawn (see drawMs).
    */
   function endPeek(glide: boolean) {
     const p = peek;
@@ -548,7 +558,7 @@ export function createTable(
     const from = currentPixel(piece.el);
     const timing = returnTiming(Math.hypot(from.left - left, from.top - top) / g.w);
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${timing}`;
+      el.style.transition = `transform ${timing.ms}ms ${timing.easing}`;
       el.style.transform = translate(left, top);
     }
     // Also when it is grabbed again or moved on by a tap.
@@ -557,11 +567,12 @@ export function createTable(
       under.remove();
     };
     returning.set(stone, end);
-    // Looks where the stone is in each frame: how long it takes to get there depends on the way.
+    const lead = Math.min(drawMs, MAX_LEAD_MS) + FRAME_MS;
+    const flight = piece.el.getAnimations().find((a) => a instanceof CSSTransition);
+    // The clock of the glide itself: a timer would not know when the browser really starts it.
     const arrive = () => {
       if (returning.get(stone) !== end) return;
-      const at = currentPixel(piece.el);
-      if (Math.hypot(at.left - left, at.top - top) >= BACK_PX) {
+      if (flight?.playState === 'running' && timing.ms - Number(flight.currentTime) > lead) {
         requestAnimationFrame(arrive);
         return;
       }

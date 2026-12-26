@@ -184,12 +184,32 @@ export function atRest(stones: readonly Lying[], w: number, top: number): Rest[]
 
 const px = (n: number) => Math.round(n * 100) / 100;
 
+/** What put() last wrote. */
+const written = new WeakMap<HTMLElement, Map<string, string>>();
+
+/**
+ * Whether a value differs from the last one under this name; it then takes its place.
+ * The shades of all stones are worked out anew when one stone leaves or comes back, but only a few change. To draw all of them again would take Firefox 0.2 s or more.
+ */
+function changed(el: HTMLElement, name: string, value: string): boolean {
+  let values = written.get(el);
+  if (!values) written.set(el, (values = new Map()));
+  if (values.get(name) === value) return false;
+  values.set(name, value);
+  return true;
+}
+
+/** Sets a CSS property, if it changes. Empty removes it. */
+function put(el: HTMLElement, name: string, value: string) {
+  if (changed(el, name, value)) el.style.setProperty(name, value);
+}
+
 /**
  * Cuts the soft shadows of a stone to `clip`, or makes them whole again when it is empty.
  * It is set on the shadows themselves: as an inherited variable, a long path makes the browser style every part of every stone on its own.
  */
 export function clipSoft(shadow: HTMLElement, clip: string) {
-  for (const soft of shadow.querySelectorAll<HTMLElement>('.soft')) soft.style.clipPath = clip;
+  for (const soft of shadow.querySelectorAll<HTMLElement>('.soft')) put(soft, 'clip-path', clip);
 }
 
 /** How much of a shade a lifted stone gets: it is only half a layer up. The same share as in table.css. */
@@ -263,12 +283,12 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
     }
   }
   if (shades.length === 0) {
-    p.el.style.removeProperty('--crease');
+    put(p.el, '--crease', '');
     return;
   }
   const ring = [outline(w, e + 1, 0.6), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
-  p.el.style.setProperty('--ring', `path(evenodd, "${ring.join('')}")`);
-  p.el.style.setProperty('--crease', shades.join());
+  put(p.el, '--ring', `path(evenodd, "${ring.join('')}")`);
+  put(p.el, '--crease', shades.join());
 }
 
 /**
@@ -279,8 +299,10 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
  * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
  */
 function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
-  unshade(p);
-  if (!me) return;
+  if (!me) {
+    unshade(p);
+    return;
+  }
   const lifted = own.layer !== me.layer;
   const [h, e, away] = [RATIO * w, E * w, 4 * w];
   const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
@@ -289,6 +311,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
     lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w);
   // At rest up to the middle of the pixel after the outline, or a light line would stay between the layers.
   const side = [me.layer, path(outline(w, lifted ? e : e + 1.5)) + path(outline(w, 0))] as const;
+  const drawn: { shadow: string; clip: string }[] = [];
   for (const [layer, clip] of lifted ? [[me.layer + 1, path(outline(w, e))] as const, side] : [side]) {
     const shadows: string[] = [];
     for (const o of stones) {
@@ -298,17 +321,23 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
       const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
       shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${faceClose}`, `${base} 5px 2px ${close}`);
     }
-    if (shadows.length === 0) continue;
+    if (shadows.length > 0) drawn.push({ shadow: shadows.join(), clip: `path(evenodd, "${clip}")` });
+  }
+  if (!changed(p.el, 'shades', drawn.map((d) => d.shadow + d.clip).join())) return;
+  p.el.querySelectorAll('.shade').forEach((shade) => shade.remove());
+  for (const { shadow, clip } of drawn) {
     const shade = document.createElement('div');
     shade.className = 'shade';
     shade.style.left = `${-away}px`;
-    shade.style.boxShadow = shadows.join();
-    shade.style.clipPath = `path(evenodd, "${clip}")`;
+    shade.style.boxShadow = shadow;
+    shade.style.clipPath = clip;
     p.el.querySelector('.body')!.append(shade);
   }
 }
 
-const unshade = (p: Piece) => p.el.querySelectorAll('.shade').forEach((shade) => shade.remove());
+function unshade(p: Piece) {
+  if (changed(p.el, 'shades', '')) p.el.querySelectorAll('.shade').forEach((shade) => shade.remove());
+}
 
 /** The soft shadows in table.css reach less than this beyond a stone and its side. */
 const SHADE_PX = 20;
@@ -317,9 +346,9 @@ const SHADE_PX = 20;
 export function darken(p: Piece, depth: number) {
   const dark = (d: number) => `${px(100 * (1 - (1 - DARKER) ** d))}%`;
   // A side starts as dark as the layer above it ends, so the gradient runs on down a stack.
-  p.el.style.setProperty('--dark-top', dark(Math.max(depth - 1, 0)));
-  p.el.style.setProperty('--dark', dark(depth));
-  p.shadow.style.setProperty('--dark', dark(depth));
+  put(p.el, '--dark-top', dark(Math.max(depth - 1, 0)));
+  put(p.el, '--dark', dark(depth));
+  put(p.shadow, '--dark', dark(depth));
 }
 
 /**
@@ -354,7 +383,7 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
 
 /** Takes the shades of its neighbours off a stone. */
 export function bare(p: Piece) {
-  p.el.style.removeProperty('--crease');
+  put(p.el, '--crease', '');
   unshade(p);
 }
 
