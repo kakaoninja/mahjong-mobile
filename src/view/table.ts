@@ -33,6 +33,8 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** TEMPORARY: the glide of a released stone is this many times slower, to look at it. */
+const SLOW = 10;
 /** The face of a released stone joins its layer this close to its place. EASE ends so softly that it seems to lie still long before MS is over. */
 const JOIN_PX = 2;
 /** When a way of `px` pixels in MS with EASE has only `rest` pixels left. */
@@ -526,13 +528,13 @@ export function createTable(
     piece.el.style.zIndex = String(RETURN_Z);
     piece.el.style.clipPath = 'inset(0 round var(--radius))';
     for (const el of [piece.el, piece.shadow, under]) {
-      el.style.transition = `transform ${MS}ms ${EASE}`;
+      el.style.transition = `transform ${MS * SLOW}ms ${EASE}`;
       el.style.transform = translate(left, top);
     }
     const timer = window.setTimeout(() => {
       returning.get(stone)!();
       reshade(shown!, measure(root, shown!.deal));
-    }, timeUntil(Math.hypot(from.left - left, from.top - top), JOIN_PX));
+    }, timeUntil(Math.hypot(from.left - left, from.top - top), JOIN_PX) * SLOW);
     // Also when it is grabbed again or moved on by a tap.
     returning.set(stone, () => {
       window.clearTimeout(timer);
