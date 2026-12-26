@@ -85,7 +85,7 @@ const FLY_EASE = 'cubic-bezier(0.333, 1, 0.667, 1)';
 /** In the stack, neighbours cover a stone's outline and tight shadow. Apart they would show as a dark line, so they fade while the stone has hardly moved. */
 const LOOSEN_MS = 150;
 /** The shadows of a pair fade in this time once its stones move towards each other. */
-const UNSHADE_MS = 100;
+const UNSHADE_MS = 50;
 /** The number of fallen stones doubles in this time. */
 const FALL_DOUBLING_MS = 250;
 /** Z-indexes: a layer is 1000 (x + y within it is at most 28 for a 7x9 board), and the holder, leaving and peeked stones lie above 100 layers. */
