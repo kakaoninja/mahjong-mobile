@@ -33,6 +33,8 @@ const PEEK_PX = 8;
 export const MS = 300;
 /** Most animations start fast and settle softly. */
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** The face of a released stone joins its layer this close to its place. EASE ends so softly that it seems to lie still long before MS is over. */
+const JOIN_PX = 2;
 /** When a way of `px` pixels in MS with EASE has only `rest` pixels left. */
 function timeUntil(px: number, rest: number): number {
   // EASE at its parameter s: 1 - (1 - s)³ of the way, at the time below.
@@ -355,8 +357,8 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones that still lie above the board on their way back, each with the timer that ends that. No animation event does it: Firefox can deliver them late. */
-  const returning = new Map<number, number>();
+  /** Released stones that still lie above the board on their way back, each with what ends that. A timer does it: Firefox can deliver animation events late. */
+  const returning = new Map<number, () => void>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
@@ -488,7 +490,7 @@ export function createTable(
     if (!sp) return;
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
-    returning.delete(stone);
+    returning.get(stone)?.();
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
@@ -498,8 +500,8 @@ export function createTable(
   }
 
   /**
-   * Ends a peek. With glide, the stone returns to its place over all others; otherwise the next update places it.
-   * It joins its layer when its side would start to cover its neighbours: once the way left is no longer than the side is thick.
+   * Ends a peek. With glide, the stone returns to its place; otherwise the next update places it.
+   * Only its face glides over all others. Its side does so in the stone's own layer, on a copy of the stone, so that it always lies under the faces of its neighbours.
    * Every shade and shadow of its place is there from the start.
    */
   function endPeek(glide: boolean) {
@@ -513,18 +515,30 @@ export function createTable(
     const g = measure(root, shown!.deal);
     const from = currentPixel(piece.el);
     const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
-    const joinMs = timeUntil(Math.hypot(from.left - left, from.top - top), E * g.w);
     reshade(shown!, g);
+    const under = piece.el.cloneNode(true) as HTMLElement;
+    delete under.dataset.stone;
+    delete under.dataset.place;
+    under.style.pointerEvents = 'none';
+    root.append(under);
+    // Its transition only runs if it had a style before.
+    currentPixel(under);
     piece.el.style.zIndex = String(RETURN_Z);
-    piece.el.style.clipPath = '';
-    style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(left, top) });
+    piece.el.style.clipPath = 'inset(0 round var(--radius))';
+    for (const el of [piece.el, piece.shadow, under]) {
+      el.style.transition = `transform ${MS}ms ${EASE}`;
+      el.style.transform = translate(left, top);
+    }
     const timer = window.setTimeout(() => {
-      // Grabbed again or moved on by a tap.
-      if (returning.get(stone) !== timer) return;
-      returning.delete(stone);
+      returning.get(stone)!();
       reshade(shown!, measure(root, shown!.deal));
-    }, joinMs);
-    returning.set(stone, timer);
+    }, timeUntil(Math.hypot(from.left - left, from.top - top), JOIN_PX));
+    // Also when it is grabbed again or moved on by a tap.
+    returning.set(stone, () => {
+      window.clearTimeout(timer);
+      returning.delete(stone);
+      under.remove();
+    });
   }
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
@@ -616,7 +630,7 @@ export function createTable(
     const wasSel = prev ? selectedOf(prev) : null;
     // A returning stone that this move changes goes straight to its new place. The others finish their way.
     for (const s of returning.keys()) {
-      if (!animated || !prev || !sameSpot(spotOf(prev, s), spotOf(next, s)) || (sel === s) !== (wasSel === s)) returning.delete(s);
+      if (!animated || !prev || !sameSpot(spotOf(prev, s), spotOf(next, s)) || (sel === s) !== (wasSel === s)) returning.get(s)!();
     }
     // Shelf: the tapped stone glides to the first open slot, its partner (if it comes from the board) to the next one.
     // A partner in the holder stays where it is. They clank together around the midpoint of their slots.
