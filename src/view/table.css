@@ -103,8 +103,8 @@
 /* The tight shadow and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
 .close {
   box-shadow:
-    0 0 5px 1px rgba(0, 0, 0, 0.4),
-    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
+    0 0 5px 1px rgba(0, 0, 0, 0.6),
+    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.6);
 }
 
 .tight::after {
@@ -167,7 +167,7 @@
   content: none;
 }
 
-/* The shade beside the corners of neighbouring stones, on the side of the stone only: see crease in stone.ts. */
+/* The shade at the corners where stones meet, on the side of the stone only: see crease in stone.ts. */
 .body::before {
   content: '';
   position: absolute;

@@ -102,9 +102,12 @@ export interface Rest extends Lying {
   depth: number;
 }
 
-/** The face of a stone at 0, 0, swept right and down by `depth`: with 0 the face alone, otherwise with the side. */
-function outline(w: number, depth: number): Shape {
-  const r = RADIUS * w;
+/**
+ * The face of a stone at 0, 0, swept right and down by `depth`: with 0 the face alone, otherwise with the side.
+ * With `less` px taken off the radius, its corners and slants reach 0.41 times as far further out. A clip for a shade needs that: ending right on the edge of the stone, it would leave light pixels there.
+ */
+function outline(w: number, depth: number, less = 0): Shape {
+  const r = Math.max(RADIUS * w - less, 0);
   const h = RATIO * w;
   const points: Point[] = [];
   const arc = (x: number, y: number, from: number, to: number, shift: number) => {
@@ -154,47 +157,78 @@ export function clipSoft(shadow: HTMLElement, clip: string) {
   for (const soft of shadow.querySelectorAll<HTMLElement>('.soft')) soft.style.clipPath = clip;
 }
 
+/** How dark the gap between the rounded corners of stones is. */
+const GAP = 0.45;
+
 /**
- * Shades a stone's side round the corners of the neighbours that lie against it (--crease): the notch between two rounded corners would look flat otherwise.
- * Every notch gets the same shade once, centred where the corners would meet if they were not rounded, however many stones meet there.
- * In a pile, a higher neighbour can hide the notches further down. Its corners then shade the lower sides too, so that the shade runs on down the pile. The shade is clipped to the side and its outline (--ring).
+ * Shades the corners of a stone's side (--crease), where it meets other stones of its layer. Each side is looked at in two halves, the length of the grid's steps.
+ * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
+ * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
+ * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
+ * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
-  const notches: Point[] = [];
-  const r = RADIUS * w;
+  const shades: string[] = [];
+  const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
   // A lifted stone lies against no other.
   if (me && me.left === own.left && me.top === own.top) {
-    const [right, bottom] = [w + E * w, RATIO * w + E * w];
-    for (const o of stones) {
-      // The stones on top of this one lie in its own pile, those above its pile cast a soft shadow instead.
-      const up = o.layer - me.layer;
-      if (up < 0 || up > me.pile || o.z <= me.z) continue;
-      // A higher neighbour only counts when it hides the notch at the bottom right corner of this stone.
-      if (up > 0 && (o.left > me.left + w || o.left < me.left || o.top > me.top + RATIO * w || o.top < me.top)) continue;
-      if (up > 0 && Math.abs(o.left + up * K * w - me.left) < w - 1 && Math.abs(o.top + up * K * w - me.top) < RATIO * w - 1) continue;
-      for (const dx of [0, w]) {
-        for (const dy of [0, RATIO * w]) {
-          let [x, y] = [o.left + dx - me.left, o.top + dy - me.top];
-          if (x < -1 || y < -1 || x > right || y > bottom) continue;
-          // The hidden notch lies further right and down. Its shade shows where the higher neighbour meets the side: moved onto the side, it is as dark there.
-          const shift = up * K * w;
-          const [atRight, atBottom] = [up > 0 && Math.abs(x + shift - w) <= 1, up > 0 && Math.abs(y + shift - RATIO * w) <= 1];
-          if (atRight && atBottom) notches.push([x, RATIO * w]);
-          if (atRight) x = w;
-          else if (atBottom) y = RATIO * w;
-          // Corners that meet share one notch, and rounding to device pixels can put them up to 1 px apart.
-          if (!notches.some(([nx, ny]) => Math.abs(nx - x) <= 1 && Math.abs(ny - y) <= 1)) notches.push([x, y]);
+    const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
+    /** The stone of this layer that lies at a point. */
+    const stoneAt = (x: number, y: number) =>
+      near.find((o) => {
+        const [dx, dy] = [x - (o.left - me.left), y - (o.top - me.top)];
+        return dx > 0 && dx < w && dy > 0 && dy < h;
+      });
+    /**
+     * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
+     * `into` is 1 when x - y grows into the side, -1 when it shrinks.
+     */
+    const band = (at: number, into: number, wide: number, dark: number) => {
+      const stop = (share: number, s: number) => `rgba(0, 0, 0, ${px(dark * share)}) calc(50% + ${px((into * (at - (w - h) / 2) + s) / Math.SQRT2)}px)`;
+      const edge = r * 0.6;
+      const [deep, long] = [edge - wide, 2 * wide];
+      const back = Math.min(-r, deep);
+      const stops = [stop(0, back), stop(1, back), stop(1, deep), stop(0.65, deep + long / 4), stop(0.35, deep + long / 2), stop(0.12, deep + long * 0.75), stop(0, deep + long)];
+      shades.push(`linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`);
+    };
+    for (const bottom of [true, false]) {
+      const half = (bottom ? w : h) / 2;
+      /** The stone at half `i` of the side: beside it, or level with this stone. */
+      const cell = (i: number, beside: boolean) => {
+        const [along, across] = [(i + 0.5) * half, (beside ? 0.25 : -0.25) * w];
+        return bottom ? stoneAt(along, h + across) : stoneAt(w + across, along);
+      };
+      for (const i of [0, 1]) {
+        if (cell(i, true)) {
+          // Hidden, but for the gaps between rounded corners: in the middle where two stones meet, and at the lower right corner of the stone when both its sides are hidden there. A band covers the others.
+          const gap = (from: number, to: number) => {
+            const [x, y, width, height] = bottom ? [from, h - r, to - from, r + e + 1] : [w - r, from, r + e + 1, to - from];
+            shades.push(`linear-gradient(rgba(0, 0, 0, ${GAP}) 0 0) ${px(x)}px ${px(y)}px / ${px(width)}px ${px(height)}px no-repeat`);
+          };
+          if (i === 1 && cell(0, true) !== cell(1, true)) gap(half - (cell(0, true) ? r / 2 : 0), half + r / 2);
+          if (i === 1 && bottom && stoneAt(w * 1.25, h - w * 0.25)) gap(w - r / 2, w + e + 1);
+          continue;
+        }
+        for (const step of [-1, 1]) {
+          const next = i + step;
+          const out = cell(next, true);
+          const level = (next < 0 || next > 1) && cell(next, false);
+          if (!out && !level) continue;
+          const end = (step > 0 ? i + 1 : i) * half;
+          const at = bottom ? end - h : w - end;
+          const into = bottom ? -step : step;
+          if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
+          else if (level) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
     }
   }
-  if (notches.length === 0) {
+  if (shades.length === 0) {
     p.el.style.removeProperty('--crease');
     return;
   }
-  const ring = [outline(w, E * w + 1), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
+  const ring = [outline(w, e + 1, 0.6), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
   p.el.style.setProperty('--ring', `path(evenodd, "${ring.join('')}")`);
-  const shades = notches.map(([x, y]) => `radial-gradient(circle at ${px(x)}px ${px(y)}px, rgba(0, 0, 0, 0.45) ${px(r * 0.4)}px, transparent ${px(r * 1.8)}px)`);
   p.el.style.setProperty('--crease', shades.join());
 }
 
@@ -226,7 +260,7 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
   }
   const h = RATIO * w;
   const far = E * w + SHADE_PX;
-  const [face, whole] = [outline(w, 0), outline(w, E * w + 1)];
+  const [face, whole] = [outline(w, 0, 1.5), outline(w, E * w + 1, 1.5)];
   let path = '';
   for (const s of stones) {
     // A lifted stone lies one layer higher than its place: it also shades the stones beside it.

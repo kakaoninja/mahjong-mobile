@@ -922,12 +922,12 @@ test('an upper stone shades the faces beside it; the sides darken downwards in o
   expect(clear - near).toBeGreaterThan(5);
 });
 
-test('the shade of a notch runs on down a pile whose lower notches are hidden', async ({ page }) => {
-  // Three piles of three: one behind, one in front of it and one diagonally in front.
-  const positions = [[0, 0], [0, 2], [2, 2]].flatMap(([x, y]) => [0, 1, 2].map((z) => [z, x, y] as const));
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4], mode: 'classic' });
-  await open(page, { ...row, deal: { ...row.deal, positions: [...positions, [0, 8, 0] as const] } });
-  await expect(liveStones(page)).toHaveCount(10);
+test('the shade between two piles runs on down their sides along the slant', async ({ page }) => {
+  // Two piles of three, one in front of the other.
+  const positions = [[0, 0], [0, 2]].flatMap(([x, y]) => [0, 1, 2].map((z) => [z, x, y] as const));
+  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
+  await open(page, { ...row, deal: { ...row.deal, positions } });
+  await expect(liveStones(page)).toHaveCount(6);
   const shot = (await page.screenshot()).toString('base64');
   const sides = await page.evaluate(async (shot) => {
     const img = new Image();
@@ -940,30 +940,29 @@ test('the shade of a notch runs on down a pile whose lower notches are hidden', 
     const scale = img.width / innerWidth;
     const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
     const box = (s: number) => document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
-    const front = box(8).top;
-    // The right side of each stone of the pile, just above the face in front of it and further up.
+    // The right side of each stone of the pile behind, near its lower end and further up.
     return [2, 1, 0].map((s) => {
-      const { right, width } = box(s);
+      const { right, bottom, width } = box(s);
       const x = right + 0.045 * width;
-      return { near: at(x, front - 0.04 * width), clear: at(x, front - 0.4 * width) };
+      return { near: at(x, bottom - 0.035 * width), clear: at(x, bottom - 0.4 * width) };
     });
   }, shot);
   for (const { near, clear } of sides) expect(clear - near).toBeGreaterThan(10);
 });
 
-test('only a stone covered by neighbours of its layer has a shaded notch, and it goes with them', async ({ page }) => {
-  // Two stones in a column and two more in another: each upper one lies under the corners of the lower one.
-  const column = seedGame({ faces: [0, 0, 1, 1], mode: 'classic' });
-  const positions = [[0, 0, 0], [0, 0, 2], [0, 6, 0], [0, 6, 2]] as const;
+test('only stones that meet others of their layer have shaded corners, and the shade goes with those', async ({ page }) => {
+  // Two stones in a column, two more in another, and two single ones.
+  const column = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
+  const positions = [[0, 0, 0], [0, 0, 2], [0, 6, 0], [0, 6, 2], [0, 10, 0], [0, 14, 0]] as const;
   await open(page, { ...column, deal: { ...column.deal, positions } });
-  await expect(liveStones(page)).toHaveCount(4);
+  await expect(liveStones(page)).toHaveCount(6);
   const shaded = () =>
     liveStones(page).evaluateAll((els) =>
       els.filter((el) => getComputedStyle(el.querySelector('.body')!, '::before').backgroundImage !== 'none').map((el) => (el as HTMLElement).dataset.stone),
     );
-  expect((await shaded()).sort()).toEqual(['0', '2']);
+  expect((await shaded()).sort()).toEqual(['0', '1', '2', '3']);
   await page.locator('.table-host .stone[data-stone="2"]').click();
   await page.locator('.table-host .stone[data-stone="3"]').click();
-  await expect(liveStones(page)).toHaveCount(2);
-  expect(await shaded()).toEqual(['0']);
+  await expect(liveStones(page)).toHaveCount(4);
+  expect((await shaded()).sort()).toEqual(['0', '1']);
 });

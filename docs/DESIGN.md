@@ -196,7 +196,10 @@ From top to bottom:
   Instead, sides darken downwards in one gradient from layer to layer, and all sides in one layer look the same. In the top layer of the deal they have one even colour.
   The short bottom side is a little darker than the long right side, as if light came from one direction.
   The soft shadow has the outline of the whole stone, face and side together, a little larger, and is equally dark all round.
-  Only in the notch between the rounded corners of two neighbouring stones is the side shaded, equally dark in every notch, however many stones meet there. In a pile, this shade runs on over the sides below, also where higher neighbours hide their notches.
+  A side is shaded at the corners where it meets other stones of its layer, like ambient occlusion: narrow, starting softly and getting darker into the corner. It runs on over the sides below in a pile:
+  - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and 2 to 3px on the side of that next stone.
+  - Where a stone sticks out at its left or upper end, two sides meet in an inner corner: both are darker there, the bottom side a bit more.
+  - The gaps between rounded corners are dark.
   The bottom outline is a darker tone of the side's own colour.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
@@ -215,7 +218,7 @@ From top to bottom:
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
   Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce has a gentler ease-out, the fade eases in (in every mode).
-  A grabbed stone counts as lifted off the board: it no longer shades the notches of its old neighbours. Under the finger it looks as before.
+  A grabbed stone counts as lifted off the board: it no longer shades the corners of its old neighbours. Under the finger it looks as before.
   Released, it glides straight back into its place, its face above all other stones, but its side in the stone's own layer, so the side always lies under the faces of its neighbours. The shades and cut shadows between it and its neighbours are drawn at once, 0.1 s before it reaches its place. The animations never block the next tap.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
