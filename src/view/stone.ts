@@ -157,9 +157,6 @@ export function clipSoft(shadow: HTMLElement, clip: string) {
   for (const soft of shadow.querySelectorAll<HTMLElement>('.soft')) soft.style.clipPath = clip;
 }
 
-/** How dark the gap between the rounded corners of stones is. */
-const GAP = 0.45;
-
 /** How much of a shade a lifted stone gets: it is only half a layer up. The same share as in table.css. */
 const LIFTED = 2 / 3;
 
@@ -168,6 +165,7 @@ const LIFTED = 2 / 3;
  * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
  * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
  * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
+ * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
  * A lifted stone gets other shades: see shadeLifted.
  */
@@ -176,6 +174,8 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
   const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
   if (me && me.layer === own.layer) {
     const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
+    /** Where the visible part of a side starts, behind a rounded corner. */
+    const edge = r * 0.6;
     /** The stone of this layer that lies at a point. */
     const stoneAt = (x: number, y: number) =>
       near.find((o) => {
@@ -184,14 +184,15 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
       });
     /**
      * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
-     * `into` is 1 when x - y grows into the side, -1 when it shrinks.
+     * `into` is 1 when x - y grows into the side, -1 when it shrinks. With `both`, it is darkest at `at` and fades to both sides.
      */
-    const band = (at: number, into: number, wide: number, dark: number) => {
+    const band = (at: number, into: number, wide: number, dark: number, both = false) => {
       const stop = (share: number, s: number) => `rgba(0, 0, 0, ${px(dark * share)}) calc(50% + ${px((into * (at - (w - h) / 2) + s) / Math.SQRT2)}px)`;
-      const edge = r * 0.6;
       const [deep, long] = [edge - wide, 2 * wide];
       const back = Math.min(-r, deep);
-      const stops = [stop(0, back), stop(1, back), stop(1, deep), stop(0.65, deep + long / 4), stop(0.35, deep + long / 2), stop(0.12, deep + long * 0.75), stop(0, deep + long)];
+      const fade = [[1, 0], [0.65, 0.25], [0.35, 0.5], [0.12, 0.75], [0, 1]];
+      const behind = both ? fade.map(([share, s]) => stop(share, deep - long * s)).reverse() : [stop(0, back), stop(1, back)];
+      const stops = [...behind, ...fade.map(([share, s]) => stop(share, deep + long * s))];
       shades.push(`linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`);
     };
     for (const bottom of [true, false]) {
@@ -202,26 +203,22 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
         return bottom ? stoneAt(along, h + across) : stoneAt(w + across, along);
       };
       for (const i of [0, 1]) {
-        if (cell(i, true)) {
-          // Hidden, but for the gaps between rounded corners: in the middle where two stones meet, and at the lower right corner of the stone when both its sides are hidden there. A band covers the others.
-          const gap = (from: number, to: number) => {
-            const [x, y, width, height] = bottom ? [from, h - r, to - from, r + e + 1] : [w - r, from, r + e + 1, to - from];
-            shades.push(`linear-gradient(rgba(0, 0, 0, ${GAP}) 0 0) ${px(x)}px ${px(y)}px / ${px(width)}px ${px(height)}px no-repeat`);
-          };
-          if (i === 1 && cell(0, true) !== cell(1, true)) gap(half - (cell(0, true) ? r / 2 : 0), half + r / 2);
-          if (i === 1 && bottom && stoneAt(w * 1.25, h - w * 0.25)) gap(w - r / 2, w + e + 1);
-          continue;
-        }
+        const here = cell(i, true);
         for (const step of [-1, 1]) {
           const next = i + step;
           const out = cell(next, true);
           const level = (next < 0 || next > 1) && cell(next, false);
           if (!out && !level) continue;
+          // A hidden half still shows in the gap between rounded corners: in the middle where two stones meet, and at the ends next to a level stone.
+          if (here && (next === 0 || (next === 1 ? out === here : !level))) continue;
           const end = (step > 0 ? i + 1 : i) * half;
           const at = bottom ? end - h : w - end;
           const into = bottom ? -step : step;
-          if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
-          else if (level) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
+          // At the lower right corner, both sides are hidden: one band for the two.
+          if (here && next > 1) {
+            if (bottom) band(at, into, edge, 0.7, true);
+          } else if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
+          else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
     }
