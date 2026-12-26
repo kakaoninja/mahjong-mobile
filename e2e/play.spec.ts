@@ -967,7 +967,7 @@ test('only stones that meet others of their layer have shaded corners, and the s
   expect((await shaded()).sort()).toEqual(['0', '1']);
 });
 
-test('a selected stone keeps the shades of its neighbours: the shadow of a higher one, and a shade on its side', async ({ page }) => {
+test('a selected stone keeps the shades of its neighbours: the shadow of a higher one, a shade on its side, and shaded corners', async ({ page }) => {
   // A stone with a pile of two at its left, and one level with it in front.
   const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 2 });
   await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 2, 2]] } });
@@ -978,11 +978,15 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
         .filter((el) => el.querySelector('.shade'))
         .map((el) => [(el as HTMLElement).dataset.stone, el.querySelectorAll('.shade').length]),
     );
+  const corners = () => page.locator('.table-host .stone[data-stone="2"] .body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage.split('linear-gradient').length - 1);
   expect(await shades()).toEqual([['2', 2]]);
+  const lifted = await corners();
+  expect(lifted).toBeGreaterThan(0);
   // Down again, it lies under the real shadow.
   await tap(page.locator('.table-host .stone[data-stone="2"]'));
   await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
   expect(await shades()).toEqual([]);
+  expect(await corners()).toBe(lifted);
 });
 
 test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {

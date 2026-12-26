@@ -202,12 +202,13 @@ const LIFTED = 2 / 3;
  * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
  * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
- * A lifted stone gets other shades: see shadeOver.
+ * They lie on the same slant on a lifted stone, as it moves along it. There they are lighter, and shadeOver adds more shades.
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
   const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
-  if (me && me.layer === own.layer) {
+  if (me) {
+    const lifted = me.layer !== own.layer;
     const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
     /** Where the visible part of a side starts, behind a rounded corner. */
     const edge = r * 0.6;
@@ -220,13 +221,16 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
     /**
      * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
      * `into` is 1 when x - y grows into the side, -1 when it shrinks. With `both`, it is darkest at `at` and fades to both sides.
+     * So it does on a lifted stone, where the part behind the corner shows too: there it fades slowly, into the shade along the neighbour.
      */
-    const band = (at: number, into: number, wide: number, dark: number, both = false) => {
+    const band = (at: number, into: number, wide: number, dark: number, both = lifted) => {
+      if (lifted) dark *= LIFTED;
       const stop = (share: number, s: number) => `rgba(0, 0, 0, ${px(dark * share)}) calc(50% + ${px((into * (at - (w - h) / 2) + s) / Math.SQRT2)}px)`;
-      const [deep, long] = [edge - wide, 2 * wide];
+      const [deep, long] = both ? [0, edge + wide] : [edge - wide, 2 * wide];
       const back = Math.min(-r, deep);
+      const slow = lifted ? 2.5 * long : long;
       const fade = [[1, 0], [0.65, 0.25], [0.35, 0.5], [0.12, 0.75], [0, 1]];
-      const behind = both ? fade.map(([share, s]) => stop(share, deep - long * s)).reverse() : [stop(0, back), stop(1, back)];
+      const behind = both ? fade.map(([share, s]) => stop(share, deep - slow * s)).reverse() : [stop(0, back), stop(1, back)];
       const stops = [...behind, ...fade.map(([share, s]) => stop(share, deep + long * s))];
       shades.push(`linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`);
     };
@@ -271,7 +275,7 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
  * Shades a stone beside its neighbours (.shade), where their own shadows do not reach it.
  * A resting stone in a pile: its side, in the corners with other piles (see shadesPile). A lifted stone gets lighter shades, as it is only half a layer up:
  * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
- * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it.
+ * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it, over the shades of its corners (see crease).
  * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
  */
 function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
