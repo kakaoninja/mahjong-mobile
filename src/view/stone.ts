@@ -218,7 +218,7 @@ const LIFTED = 2 / 3;
 /**
  * Shades the corners of a stone's side (--crease), where it meets other stones of its layer. Each side is looked at in two halves, the length of the grid's steps.
  * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
- * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
+ * - level: the gap between the two rounded corners is dark, and the shade fades out from the seam over both sides alike;
  * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
  * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
@@ -278,7 +278,13 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           if (here && next > 1) {
             if (bottom) band(at, into, edge, 0.7, true);
           } else if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
-          else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
+          else if (step > 0 && (level || next === 1)) band(at, into, r, 0.7);
+          else if (level) {
+            // The same shade, mirrored at the seam, which lies `edge` px before `at` on the other side and as far behind it on this one.
+            // Smaller and lighter on the bottom side: the one before the seam gets brighter there, as its own shade (--short) ends at that corner.
+            const wide = bottom ? 0.8 * r : r;
+            band(at + into * (wide + 0.2 * r), into, wide, bottom ? 0.5 : 0.7, false);
+          }
         }
       }
     }
@@ -291,7 +297,14 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
   const up = me ? me.left - own.left : 0;
   const fade = (to: string, from: number) => `linear-gradient(to ${to}, transparent ${px(from + up * 0.5)}px, #000 ${px(from + up * 1.1)}px)`;
   put(p.el, '--fade', up > 0 ? `${fade('right', w)}, ${fade('bottom', RATIO * w)}` : '');
-  const ring = [outline(w, e + 1, 0.6), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
+  // Browsers draw a stone in whole pixels, so its edges lie a bit off its size. The clip has to end right there, or a light or dark line shows between the layers of a pile.
+  // Firefox rounds where the outline ends, the others round the stone and add the outline.
+  const whole = CSS.supports('-moz-appearance', 'none');
+  const ring = [e + 1, 0].map((depth) => {
+    const off = (size: number) => (whole ? snap(size + depth) - depth : snap(size)) - size;
+    const [dx, dy] = [off(w), off(h)];
+    return `M${outline(w, depth, depth && 1.5).map(([x, y]) => `${px(x > w / 2 ? x + dx : x)} ${px(y > h / 2 ? y + dy : y)}`).join('L')}Z`;
+  });
   put(p.el, '--ring', `path(evenodd, "${ring.join('')}")`);
   put(p.el, '--crease', shades.join());
 }
