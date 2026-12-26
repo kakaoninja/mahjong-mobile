@@ -108,17 +108,17 @@
   clip-path: var(--cut, none);
 }
 
-/* The tight shadow and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
+/* The tight shadow, lighter at the edges of the face than round the side, and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
 .close {
   box-shadow:
-    0 0 5px 1px rgba(0, 0, 0, 0.6),
+    0 0 5px 1px rgba(0, 0, 0, 0.45),
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.6);
 }
 
 /* A lifted stone is only half a layer up: two thirds of that. The same share as LIFTED in stone.ts. */
 .shadow.lifted .close {
   box-shadow:
-    0 0 5px 1px rgba(0, 0, 0, 0.4),
+    0 0 5px 1px rgba(0, 0, 0, 0.3),
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
 }
 

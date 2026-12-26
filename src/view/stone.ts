@@ -280,7 +280,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
   const lifted = own.layer !== me.layer;
   const [h, e, away] = [RATIO * w, E * w, 4 * w];
   const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
-  const [wide, close] = [0.35, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
+  const [wide, faceClose, close] = [0.35, 0.45, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
   const shades = (o: Rest, layer: number) =>
     lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w);
   // At rest up to the middle of the pixel after the outline, or a light line would stay between the layers.
@@ -292,7 +292,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
       // The face where it is on the screen, and the base as it lies beside the stone at rest: half a layer up, the stone still touches it.
       const face = `${px(o.left - own.left + away)}px ${px(o.top - own.top)}px`;
       const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
-      shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${close}`, `${base} 5px 2px ${close}`);
+      shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${faceClose}`, `${base} 5px 2px ${close}`);
     }
     if (shadows.length === 0) continue;
     const shade = document.createElement('div');
