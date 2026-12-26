@@ -193,7 +193,7 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
       const b = body(s, g);
       return { stone: i, left: snap(b.x), top: snap(b.y), layer: s.z, z: s.z * 1000 + 500 + i };
     });
-    const sides = visibleSides(stones, g.w);
+    const sides = visibleSides(stones, g.w, Math.max(...stones.map((s) => s.layer)));
     stones.forEach((s, i) => {
       const p = pieces[i];
       style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px`, transform: translate(s.left, s.top) });

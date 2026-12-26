@@ -230,6 +230,8 @@ function flip(p: Piece, delay = 0) {
     wall.className = 'wall';
     // A little larger, so that no gap shows at the edges.
     Object.assign(wall.style, { width: `${THICK * w + 2}px`, height: `${length * w + 1}px` });
+    // The bottom wall is darker, as the bottom side of a lying stone is, and the slanted walls beside it half as much.
+    wall.style.setProperty('--turned', String({ 45: 0.5, 90: 1, 135: 0.5 }[angle] ?? 0));
     wall.style.transform = `translate(-50%, -50%) translate(${x * w}px, ${y * w}px) rotateZ(${angle}deg) rotateY(90deg)`;
     turn.append(wall);
   }
@@ -395,7 +397,9 @@ export function createTable(
       const sp = spotOf(state, s);
       return sp?.place === 'board' ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
     });
-    sides = visibleSides(lying, g.w, sides);
+    // The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game.
+    const top = Math.max(...state.deal.positions.map(([z]) => z));
+    sides = visibleSides(lying, g.w, top, sides);
   }
 
   /**
