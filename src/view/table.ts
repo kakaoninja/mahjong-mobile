@@ -59,7 +59,7 @@ const FLIP_MS = 200;
 const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * PITCH - 1);
 /** Gap between the two stones after the clank, in stone widths. Each stone bounces off by half of it: Classic scales this from 1x to 2x (see clankPlan). */
 const CLANK_GAP = 0.2;
-/** Classic: a selected stone lifts by half a layer in this time. */
+/** Classic: a selected stone lifts by half a layer in this time. In both modes, a released stone slides down its last layer in it. */
 const LIFT_MS = 100;
 /** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
@@ -347,6 +347,8 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
+  /** Released stones on their way back, each with the animation that keeps it above all others until it is one layer above its place. */
+  const returning = new Map<number, Animation>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
@@ -384,7 +386,10 @@ export function createTable(
     return `path(evenodd, "${path}")`;
   }
 
-  /** Puts a stone that is not peeked into its place in the drawing order. */
+  /** Whether a stone is grabbed or on its way back: then it lies above the board, not among its old neighbours. */
+  const raised = (stone: number) => peek?.stone === stone || returning.has(stone);
+
+  /** Puts a stone that is not raised into its place in the drawing order. */
   function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
     const lifted = selectedOf(state) === stone;
     const up = lifted ? LIFT_Z : 0;
@@ -397,15 +402,24 @@ export function createTable(
     shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, sides, g.w);
   }
 
-  /** Finds the visible sides of the stones on the board, where they rest. Every update does so before it settles the stones. */
+  /** Finds the visible sides of the stones on the board, where they rest, without the raised ones. Every update does so before it settles the stones. */
   function updateSides(state: GameState, g: Geo) {
     const lying = state.deal.positions.flatMap((_, s) => {
       const sp = spotOf(state, s);
-      return sp?.place === 'board' ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
+      return sp?.place === 'board' && !raised(s) ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
     });
     // The top layer of the deal, not of the stones still there: a side keeps its colour during the whole game.
     const top = Math.max(...state.deal.positions.map(([z]) => z));
     sides = visibleSides(lying, g.w, top, sides);
+  }
+
+  /** Shades the resting stones anew, after a stone was grabbed or has come back. */
+  function reshade(state: GameState, g: Geo) {
+    updateSides(state, g);
+    for (const [s, p] of els) {
+      const sp = spotOf(state, s);
+      if (sp && !raised(s)) settle(p, state, g, s, sp);
+    }
   }
 
   /**
@@ -465,24 +479,39 @@ export function createTable(
     if (!sp) return;
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
+    returning.delete(stone);
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
     piece.el.style.clipPath = '';
     piece.shadow.style.removeProperty('--cut');
+    reshade(state, g);
   }
 
-  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns over all others to one layer above its place, then slides down as a deselected one does; otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
     peek = null;
     if (!glide) return;
-    const sp = shown && spotOf(shown, p.stone);
-    if (sp) settle(p.piece, shown!, measure(root, shown!.deal), p.stone, sp);
+    const { stone, piece } = p;
+    const sp = shown && spotOf(shown, stone);
+    if (!sp) return;
     const held = (z: number): Keyframe[] => [{ zIndex: String(z), clipPath: 'none' }, { zIndex: String(z), clipPath: 'none' }];
-    animate(p.piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
-    style(p.piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(p.left, p.top) });
+    const back = animate(piece, held(RETURN_Z), held(RETURN_Z - 1), { duration: MS });
+    returning.set(stone, back);
+    const above = pixel(measure(root, shown!.deal), { ...sp, z: sp.z + 1 });
+    style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(above.left, above.top) });
+    back.onfinish = () => {
+      // Grabbed again, or moved on by a tap.
+      if (returning.get(stone) !== back) return;
+      returning.delete(stone);
+      const state = shown!;
+      const g = measure(root, state.deal);
+      reshade(state, g);
+      const { left, top } = pixel(g, sp, selectedOf(state) === stone);
+      style(piece, { transition: `transform ${LIFT_MS}ms ${EASE}`, transform: translate(left, top) });
+    };
   }
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
@@ -572,6 +601,10 @@ export function createTable(
 
     const sel = selectedOf(next);
     const wasSel = prev ? selectedOf(prev) : null;
+    // A returning stone that this move changes goes straight to its new place. The others finish their way.
+    for (const s of returning.keys()) {
+      if (!animated || !prev || !sameSpot(spotOf(prev, s), spotOf(next, s)) || (sel === s) !== (wasSel === s)) returning.delete(s);
+    }
     // Shelf: the tapped stone glides to the first open slot, its partner (if it comes from the board) to the next one.
     // A partner in the holder stays where it is. They clank together around the midpoint of their slots.
     const holderPair = classic ? undefined : pair;
@@ -584,14 +617,14 @@ export function createTable(
     const flipMs = holderPair && holderPair.some((s) => els.get(s)?.el.dataset.side === 'back') ? FLIP_MS : 0;
     const meetMs = holderPair && prev ? meetTime(Math.abs(slotOf.get(holderPair[0])! - slotOf.get(holderPair[1])!)) : 0;
     // The pair clanks one layer above the holder: up and left, as on the board.
-    const raised = (slot: number) => {
+    const aboveSlot = (slot: number) => {
       const { left, top } = holderPixel(g, slot);
       return { left: left - K * g.w, top: top - K * g.w };
     };
     const glideMs = new Map<number, number>();
     for (const [s, slot] of slotOf) {
       const p = els.get(s);
-      glideMs.set(s, p ? glideTime(currentPixel(p.el), raised(slot), g) : 0);
+      glideMs.set(s, p ? glideTime(currentPixel(p.el), aboveSlot(slot), g) : 0);
     }
     // They meet once both have arrived and rested a moment. Other holder stones close their gap when the pair fades out.
     const longest = Math.max(0, ...glideMs.values());
@@ -626,7 +659,7 @@ export function createTable(
         }
         const side = slot < mid ? -1 : 1;
         const beside = (gap: number) => {
-          const { left, top } = raised(mid);
+          const { left, top } = aboveSlot(mid);
           return { left: left + ((side * (1 + gap)) / 2) * g.w, top };
         };
         // As on the board, the right stone lies over the side edge of the left one.
@@ -637,8 +670,8 @@ export function createTable(
         const steps = [
           ...(flipMs > 0 ? [stepAt(0, from)] : []),
           stepAt(flipMs, from, IN_OUT_EASE),
-          stepAt(arrival, raised(slot)),
-          stepAt(meetFrom, raised(slot), CLANK_EASE),
+          stepAt(arrival, aboveSlot(slot)),
+          stepAt(meetFrom, aboveSlot(slot), CLANK_EASE),
           stepAt(pairMs, beside(0), BOUNCE_EASE),
           stepAt(pairMs + MS, beside(CLANK_GAP)),
         ];
@@ -660,7 +693,7 @@ export function createTable(
       const lifting = lifted !== (wasSel === s);
       if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
       if (classic && animated) moveMs = Math.max(moveMs, turned ? FLIP_MS + LIFT_MS : lifting ? LIFT_MS : 0);
-      if (peek?.stone === s) return;
+      if (raised(s)) return;
       settle(p, next, g, s, sp);
       if (lifted) p.el.dataset.selected = '';
       else delete p.el.dataset.selected;

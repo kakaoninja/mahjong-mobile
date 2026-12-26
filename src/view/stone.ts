@@ -212,14 +212,15 @@ const cuts = new WeakMap<Piece, readonly unknown[]>();
 
 /**
  * Shades a stone's side round the corners of the neighbours that lie against it (--crease): the notch between two rounded corners would look flat otherwise.
+ * Every notch gets the same shade once, centred where the corners would meet if they were not rounded, however many stones meet there.
  * In a pile, a higher neighbour can hide the notches further down. Its corners then shade the lower sides too, so that the shade runs on down the pile. The shade is clipped to the side and its outline (--ring).
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], w: number) {
   const me = sides.find((s) => s.stone === own.stone);
-  const shades: string[] = [];
+  const notches: Point[] = [];
+  const r = RADIUS * w;
   // A lifted stone lies against no other.
   if (me && me.left === own.left && me.top === own.top) {
-    const r = RADIUS * w;
     const [right, bottom] = [w + E * w, RATIO * w + E * w];
     for (const o of sides) {
       // The stones on top of this one lie in its own pile, those above its pile cast a soft shadow instead.
@@ -228,22 +229,24 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, sides: readonly VisibleSide[], 
       // A higher neighbour only counts when it hides the notch at the bottom right corner of this stone.
       if (up > 0 && (o.left > me.left + w || o.left < me.left || o.top > me.top + RATIO * w || o.top < me.top)) continue;
       if (up > 0 && Math.abs(o.left + up * K * w - me.left) < w - 1 && Math.abs(o.top + up * K * w - me.top) < RATIO * w - 1) continue;
-      for (const [dx, inX] of [[0, r], [w, -r]]) {
-        for (const [dy, inY] of [[0, r], [RATIO * w, -r]]) {
+      for (const dx of [0, w]) {
+        for (const dy of [0, RATIO * w]) {
           const [x, y] = [o.left + dx - me.left, o.top + dy - me.top];
           if (x < -1 || y < -1 || x > right || y > bottom) continue;
-          shades.push(`radial-gradient(circle at ${px(x + inX)}px ${px(y + inY)}px, rgba(0, 0, 0, 0.42) ${px(r)}px, transparent ${px(r * 2.6)}px)`);
+          // Corners that meet share one notch, and rounding to device pixels can put them up to 1 px apart.
+          if (!notches.some(([nx, ny]) => Math.abs(nx - x) <= 1 && Math.abs(ny - y) <= 1)) notches.push([x, y]);
         }
       }
     }
   }
-  if (shades.length === 0) {
+  if (notches.length === 0) {
     p.el.style.removeProperty('--crease');
     return;
   }
   const at = { stone: 0, left: 0, top: 0, layer: 0, z: 0 };
   const ring = [outline(at, w, E * w + 1), outline(at, w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
   p.el.style.setProperty('--ring', `path(evenodd, "${ring.join('')}")`);
+  const shades = notches.map(([x, y]) => `radial-gradient(circle at ${px(x)}px ${px(y)}px, rgba(0, 0, 0, 0.45) ${px(r * 0.4)}px, transparent ${px(r * 1.8)}px)`);
   p.el.style.setProperty('--crease', shades.join());
 }
 
