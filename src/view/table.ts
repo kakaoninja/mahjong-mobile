@@ -61,6 +61,8 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
+/** So long before a released stone arrives, the shades between it and its neighbours are drawn. */
+const SHADE_MS = 100;
 /** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
 /** Classic: how far a lifted stone moves up and left, in px: half a layer, and the 1 px outline that would hide a part of it. */
@@ -349,8 +351,11 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones that still lie above the board on their way back, each with what ends that. */
-  const returning = new Map<number, () => void>();
+  /**
+   * Released stones that still lie above the board on their way back: what ends that, the copy that carries the side, with the shadow,
+   * and whether they are shaded as if they had arrived.
+   */
+  const returning = new Map<number, { end: () => void; under: Piece; shaded: boolean }>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
@@ -388,8 +393,8 @@ export function createTable(
     return `path(evenodd, "${path}")`;
   }
 
-  /** Whether a stone is grabbed or on its way back: then it lies above the board, and its neighbours are shaded as if it were gone. */
-  const raised = (stone: number) => peek?.stone === stone || returning.has(stone);
+  /** Whether a stone is grabbed or on its way back, but not almost there: then its neighbours are shaded as if it were gone. */
+  const raised = (stone: number) => peek?.stone === stone || returning.get(stone)?.shaded === false;
 
   /** Puts a stone into its place in the drawing order. */
   function order(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
@@ -421,12 +426,12 @@ export function createTable(
     sides = visibleSides(lying, g.w, top, sides);
   }
 
-  /** Shades the resting stones anew, after a stone was grabbed or has come back. */
+  /** Shades the resting stones anew, after a stone was grabbed or comes back. */
   function reshade(state: GameState, g: Geo) {
     updateSides(state, g);
     for (const [s, p] of els) {
       const sp = spotOf(state, s);
-      if (sp && !raised(s)) settle(p, state, g, s, sp);
+      if (sp && !raised(s)) settle(returning.get(s)?.under ?? p, state, g, s, sp);
     }
   }
 
@@ -488,7 +493,7 @@ export function createTable(
     if (!sp) return;
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
-    returning.get(stone)?.();
+    returning.get(stone)?.end();
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
@@ -500,7 +505,7 @@ export function createTable(
   /**
    * Ends a peek. With glide, the stone returns to its place; otherwise the next update places it.
    * Only its face glides over all others. Its side does so in the stone's own layer, on a copy of the stone, so that it always lies under the faces of its neighbours.
-   * Its shadow is in its layer from the start. The shades between it and its neighbours are drawn at once when it arrives.
+   * Its shadow is in its layer from the start. The shades between it and its neighbours are drawn at once, SHADE_MS before it arrives.
    */
   function endPeek(glide: boolean) {
     const p = peek;
@@ -527,20 +532,29 @@ export function createTable(
       el.style.transform = translate(left, top);
     }
     // Also when it is grabbed again or moved on by a tap.
-    const end = () => {
-      returning.delete(stone);
-      under.remove();
+    const way = {
+      end: () => {
+        returning.delete(stone);
+        under.remove();
+      },
+      under: { el: under, shadow: piece.shadow },
+      shaded: false,
     };
-    returning.set(stone, end);
+    returning.set(stone, way);
+    window.setTimeout(() => {
+      if (returning.get(stone) !== way) return;
+      way.shaded = true;
+      reshade(shown!, measure(root, shown!.deal));
+    }, MS - SHADE_MS);
     // Looks where the stone is: a timer alone can be a frame early, and Firefox can deliver animation events late.
     const arrive = () => {
-      if (returning.get(stone) !== end) return;
+      if (returning.get(stone) !== way) return;
       const at = currentPixel(piece.el);
       if (Math.hypot(at.left - left, at.top - top) > 0.5) {
         requestAnimationFrame(arrive);
         return;
       }
-      end();
+      way.end();
       reshade(shown!, measure(root, shown!.deal));
     };
     window.setTimeout(arrive, MS);
@@ -635,7 +649,7 @@ export function createTable(
     const wasSel = prev ? selectedOf(prev) : null;
     // A returning stone that this move changes goes straight to its new place. The others finish their way.
     for (const s of returning.keys()) {
-      if (!animated || !prev || !sameSpot(spotOf(prev, s), spotOf(next, s)) || (sel === s) !== (wasSel === s)) returning.get(s)!();
+      if (!animated || !prev || !sameSpot(spotOf(prev, s), spotOf(next, s)) || (sel === s) !== (wasSel === s)) returning.get(s)!.end();
     }
     // Shelf: the tapped stone glides to the first open slot, its partner (if it comes from the board) to the next one.
     // A partner in the holder stays where it is. They clank together around the midpoint of their slots.
@@ -726,6 +740,11 @@ export function createTable(
       if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
       if (classic && animated) moveMs = Math.max(moveMs, turned ? FLIP_MS + LIFT_MS : lifting ? LIFT_MS : 0);
       if (raised(s)) return;
+      const way = returning.get(s);
+      if (way) {
+        settle(way.under, next, g, s, sp);
+        return;
+      }
       settle(p, next, g, s, sp);
       if (lifted) p.el.dataset.selected = '';
       else delete p.el.dataset.selected;
