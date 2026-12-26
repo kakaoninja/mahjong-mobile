@@ -198,7 +198,7 @@ From top to bottom:
   The short bottom side is a little darker than the long right side, as if light came from one direction.
   The soft shadow has the outline of the whole stone, face and side together, a little larger, and is equally dark all round.
   A side is shaded at the corners where it meets other stones of its layer, like ambient occlusion: narrow, starting softly and getting darker into the corner. It runs on over the sides below in a pile:
-  - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and the same shade, mirrored at the seam, on the side of that next stone.
+  - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and 2 to 3px on the side of that next stone.
   - Where a stone sticks out at its left or upper end, two sides meet in an inner corner: both are darker there, the bottom side a bit more.
   - The gaps between rounded corners are dark, also where a stone starts in the middle of a side. The shade fades out from there over the side.
   The bottom outline is a darker tone of the side's own colour.

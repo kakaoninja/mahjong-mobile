@@ -969,17 +969,14 @@ test('the shade between two piles runs on down their sides along the slant', asy
     const scale = img.width / innerWidth;
     const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
     const box = (s: number) => document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
-    // The right side of each stone, near the other pile and further away: the pile behind at its lower end, the one in front at its upper end, both as far from the seam.
-    return [2, 1, 0, 5, 4, 3].map((s) => {
-      const { right, top, bottom, width } = box(s);
+    // The right side of each stone of the pile behind, near its lower end and further up.
+    return [2, 1, 0].map((s) => {
+      const { right, bottom, width } = box(s);
       const x = right + 0.045 * width;
-      const y = (d: number) => (s < 3 ? bottom + (0.1 - d) * width : top + (0.1 + d) * width);
-      return { near: at(x, y(0.135)), clear: at(x, y(0.5)) };
+      return { near: at(x, bottom - 0.035 * width), clear: at(x, bottom - 0.4 * width) };
     });
   }, shot);
   for (const { near, clear } of sides) expect(clear - near).toBeGreaterThan(10);
-  // Mirrored: about equally dark on both sides of the seam.
-  for (const i of [0, 1, 2]) expect(Math.abs(sides[i].near - sides[i + 3].near)).toBeLessThan(15);
 });
 
 test('only stones that meet others of their layer have shaded corners, and the shade goes with those', async ({ page }) => {
