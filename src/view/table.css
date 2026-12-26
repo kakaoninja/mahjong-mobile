@@ -78,13 +78,21 @@
 
 /*
  * The wide soft shadow. It stays the same while a stone flies or falls.
- * It has the outline of the whole stone, a little larger: the shadow of the face and that of the back. --soft is the darkness of each.
+ * It has the outline of the whole stone, a little larger: the shadow of the face and that of the back, each 35% dark.
+ * A part of the face's shadow (::before) starts one device pixel (--dot) further out. So the gradient levels off at the edge of the stone; at its full steepness, the last pixel looks like a dark line there.
  */
 .wide {
-  --soft: rgba(0, 0, 0, 0.35);
   box-shadow:
-    0 0 14px 3px var(--soft),
-    var(--edge, 3px) var(--edge, 3px) 14px 3px var(--soft);
+    0 0 14px 3px rgba(0, 0, 0, 0.26),
+    var(--edge, 3px) var(--edge, 3px) 14px 3px rgba(0, 0, 0, 0.35);
+}
+
+.wide::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--dot, 1px));
+  border-radius: calc(var(--radius) + var(--dot, 1px));
+  box-shadow: 0 0 14px calc(3px - var(--dot, 1px)) rgba(0, 0, 0, 0.1);
 }
 
 /* Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it, but not on the neighbours in its own layer (--cut). */
