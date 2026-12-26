@@ -86,8 +86,6 @@ const FALL_EASE = 'cubic-bezier(0.333, 0, 0.667, 0)';
 const FLY_EASE = 'cubic-bezier(0.333, 1, 0.667, 1)';
 /** In the stack, neighbours cover a stone's outline and tight shadow. Apart they would show as a dark line, so they fade while the stone has hardly moved. */
 const LOOSEN_MS = 150;
-/** The shadows of a pair fade in this time once its stones move towards each other. */
-const UNSHADE_MS = 80;
 /** The number of fallen stones doubles in this time. */
 const FALL_DOUBLING_MS = 250;
 /** Z-indexes: a layer is 1000 (x + y within it is at most 28 for a 7x9 board), and the holder, leaving and peeked stones lie above 100 layers. */
@@ -441,12 +439,12 @@ export function createTable(
 
   /**
    * A paired stone plays its steps (see Step). It starts at `startMs`, after any flip, and reaches its raised place at `arrival`,
-   * moves towards its partner from `approach` and touches it at `contact`, then bounces off while fading out.
-   * Its shadow hands over to the raised one between `startMs` and `arrival`, and that one fades from `approach` on.
+   * touches its partner at `contact`, then bounces off while fading out.
+   * Its shadow hands over to the raised one between `startMs` and `arrival`, and that one stays until it fades out with the stone.
    * A stone that already lies in the holder just rises during the glide of its partner.
    * The steps start from the stone's current position, so a mid-glide stone does not jump.
    */
-  function leave(p: Piece, before: Spot, z: number, steps: Step[], startMs: number, arrival: number, approach: number, contact: number) {
+  function leave(p: Piece, before: Spot, z: number, steps: Step[], startMs: number, arrival: number, contact: number) {
     delete p.el.dataset.place;
     // A selected stone is lifted already, and one that turns over lifts first: the shadow falls from there.
     const classic = shown!.deal.mode === 'classic';
@@ -474,8 +472,7 @@ export function createTable(
     const options: KeyframeAnimationOptions = { duration: total, fill: 'forwards' };
     p.el.animate([{ opacity: 1 }, { offset: at(contact), opacity: 1, easing: FADE_EASE }, { opacity: 0 }], options);
     p.shadow.animate([{ opacity: 1 }, { offset: at(startMs), opacity: 1 }, { offset: at(arrival), opacity: 0 }, { opacity: 0 }], options);
-    const shade = [[0, 0], [startMs, 0], [arrival, 1], [approach, 1], [approach + UNSHADE_MS, 0], [total, 0]];
-    high.animate(shade.map(([ms, opacity]) => ({ offset: at(ms), opacity })), options);
+    high.animate([{ opacity: 0 }, { offset: at(startMs), opacity: 0 }, { offset: at(arrival), opacity: 1 }, { offset: at(contact), opacity: 1, easing: FADE_EASE }, { opacity: 0 }], options);
     // During a flip, the pair stays in its own layer; in Classic it is lifted.
     const flipZ = String(zOf(before) + (lifted ? LIFT_Z : 0));
     if (startMs > 0) p.el.animate([{ zIndex: flipZ }, { zIndex: flipZ }], { duration: startMs });
@@ -635,7 +632,7 @@ export function createTable(
       steps.push(stepAt(total, place(mid + side(s) * (size / 2 + out * closing), crossMid + out * (across(other) - across(s)))));
       return steps;
     };
-    return { total, start, arrival, approachFrom, contact, hi, stepsOf };
+    return { total, start, arrival, contact, hi, stepsOf };
   }
 
   /** Returns the ms until the last animation of this move has finished. `pair` is [tapped, partner] when the move paired them. Without `shaded`, the sides only get their basic colour. */
@@ -702,7 +699,7 @@ export function createTable(
           flip(p, clank ? LIFT_MS : 0);
         }
         if (clank && pair!.includes(s)) {
-          leave(p, spotOf(prev!, s)!, LEAVING_Z + (s === clank.hi ? 1 : -1), clank.stepsOf(s, currentPixel(p.el), turns), clank.start, clank.arrival, clank.approachFrom, clank.contact);
+          leave(p, spotOf(prev!, s)!, LEAVING_Z + (s === clank.hi ? 1 : -1), clank.stepsOf(s, currentPixel(p.el), turns), clank.start, clank.arrival, clank.contact);
           return;
         }
         const slot = slotOf.get(s);
@@ -728,7 +725,7 @@ export function createTable(
           stepAt(pairMs, beside(0), BOUNCE_EASE),
           stepAt(pairMs + MS, beside(CLANK_GAP)),
         ];
-        leave(p, before, LEAVING_Z + side, steps, flipMs, arrival, meetFrom, pairMs);
+        leave(p, before, LEAVING_Z + side, steps, flipMs, arrival, pairMs);
         return;
       }
       const fresh = !p;

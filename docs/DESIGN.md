@@ -212,7 +212,7 @@ From top to bottom:
   during that glide. The shadows move on to the stones below without a jump. Both rest there for 0.05 s,
   the two speed up towards each other until they touch side by side, never on top of each other
   (always at the same speed, so the time follows from the distance: 0.3 s from the first to the last slot, less for nearer slots),
-  then bounce apart to a small gap while they fade out. Their shadows fade away in 0.08 s as they start towards each other (in every mode). Meanwhile the holder closes its gaps.
+  then bounce apart to a small gap while they fade out. Their shadows stay during the whole flight and fade out with them (in every mode). Meanwhile the holder closes its gaps.
   A glide to the holder eases in and out. A longer way takes longer, but less than in proportion:
   0.12 s times the square root of the way in stone widths.
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
