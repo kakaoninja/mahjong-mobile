@@ -59,7 +59,7 @@ const FLIP_MS = 200;
 const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * PITCH - 1);
 /** Gap between the two stones after the clank, in stone widths. Each stone bounces off by half of it: Classic scales this from 1x to 2x (see clankPlan). */
 const CLANK_GAP = 0.2;
-/** Classic: a selected stone lifts by half a layer in this time. In both modes, a released stone slides down its last layer in it. */
+/** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
 /** Classic: a lifted stone and its shadow are drawn one layer higher, over the stones of its own layer and the side edges of those above. See liftedClip. */
 const LIFT_Z = 1000;
@@ -349,7 +349,7 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
-  /** Released stones on their way back, each with the timer of its next step. No animation events here: Firefox can deliver them late, and the stone would hang one layer up. */
+  /** Released stones on their way back, each with the timer of its arrival. No animation events here: Firefox can deliver them late, and the stone would stay unshaded. */
   const returning = new Map<number, number>();
   /** The visible sides of the stones as last drawn. */
   let sides: readonly VisibleSide[] = [];
@@ -497,7 +497,7 @@ export function createTable(
     reshade(state, g);
   }
 
-  /** Ends a peek. With glide, the stone returns over all others to one layer above its place, then slides down as a deselected one does; otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
@@ -506,26 +506,17 @@ export function createTable(
     const { stone, piece } = p;
     const sp = shown && spotOf(shown, stone);
     if (!sp) return;
-    /** Runs the next step of the way back, unless the stone was grabbed again or moved on by a tap. */
-    const after = (ms: number, step: (state: GameState, g: Geo) => void) => {
-      const timer = window.setTimeout(() => {
-        if (returning.get(stone) === timer) step(shown!, measure(root, shown!.deal));
-      }, ms);
-      returning.set(stone, timer);
-    };
     layer(piece, RETURN_Z, RETURN_Z - 1);
-    const above = pixel(measure(root, shown!.deal), { ...sp, z: sp.z + 1 });
-    style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(above.left, above.top) });
-    after(MS, (state, g) => {
-      order(piece, state, g, stone, sp);
-      const { left, top } = pixel(g, sp, selectedOf(state) === stone);
-      style(piece, { transition: `transform ${LIFT_MS}ms ${EASE}`, transform: translate(left, top) });
-      // The shades fit the resting stone only: any earlier they would move with it.
-      after(LIFT_MS, (state, g) => {
-        returning.delete(stone);
-        reshade(state, g);
-      });
-    });
+    const { left, top } = pixel(measure(root, shown!.deal), sp, selectedOf(shown!) === stone);
+    style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(left, top) });
+    // The shades fit the resting stone only: any earlier they would move with it.
+    const timer = window.setTimeout(() => {
+      // Grabbed again or moved on by a tap.
+      if (returning.get(stone) !== timer) return;
+      returning.delete(stone);
+      reshade(shown!, measure(root, shown!.deal));
+    }, MS);
+    returning.set(stone, timer);
   }
 
   /** A slot marks where the base of a stone lies: one stone edge to the right of and below its face. Classic has none. */
