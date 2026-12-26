@@ -847,8 +847,8 @@ test.describe('animations', () => {
       }));
     const during = await layers();
     expect(during.gliding, 'the glide is still running').toBe(true);
-    expect(during.shadowZ).toBeGreaterThan(during.others);
-    expect(during.z).toBeGreaterThan(during.shadowZ);
+    expect(during.z).toBeGreaterThan(during.others);
+    expect(during.shadowZ, 'the shadow is in its own layer at once').toBe(-1);
     await expect.poll(layers).toMatchObject({ z: 4, shadowZ: -1, gliding: false });
   });
 

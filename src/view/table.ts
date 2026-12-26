@@ -497,7 +497,7 @@ export function createTable(
     reshade(state, g);
   }
 
-  /** Ends a peek. With glide, the stone returns to its place over all others and then lies in its own layer again; otherwise the next update places it. */
+  /** Ends a peek. With glide, the stone returns to its place over all others, its shadow already in its layer, and then lies in its own layer again; otherwise the next update places it. */
   function endPeek(glide: boolean) {
     const p = peek;
     if (!p) return;
@@ -506,10 +506,16 @@ export function createTable(
     const { stone, piece } = p;
     const sp = shown && spotOf(shown, stone);
     if (!sp) return;
-    layer(piece, RETURN_Z, RETURN_Z - 1);
-    const { left, top } = pixel(measure(root, shown!.deal), sp, selectedOf(shown!) === stone);
+    const g = measure(root, shown!.deal);
+    // Only the stone itself glides over all others. Its shadow is at once in the layer and with the cuts of its place, so it never falls on stones of its own layer.
+    updateSides(shown!, g);
+    settle(piece, shown!, g, stone, sp);
+    piece.el.style.zIndex = String(RETURN_Z);
+    piece.el.style.clipPath = '';
+    piece.el.style.removeProperty('--crease');
+    const { left, top } = pixel(g, sp, selectedOf(shown!) === stone);
     style(piece, { transition: `transform ${MS}ms ${EASE}`, transform: translate(left, top) });
-    // The shades fit the resting stone only: any earlier they would move with it.
+    // The shades in the notches fit the resting stone only: any earlier they would move with it.
     const timer = window.setTimeout(() => {
       // Grabbed again or moved on by a tap.
       if (returning.get(stone) !== timer) return;
