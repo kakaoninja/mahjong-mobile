@@ -195,6 +195,7 @@ From top to bottom:
   Stacked stones lie flush, so a stone casts no shadow on the sides of those under it, nor on those of equally high piles beside it. It does shade lower piles beside it.
   Instead, sides darken downwards in one gradient from layer to layer, and all sides in one layer look the same. In the top layer of the deal they have one even colour.
   The short bottom side is a little darker than the long right side, as if light came from one direction.
+  The soft shadow beside a stone is darker by as much as the side it starts from, on the right and at the bottom each on its own.
   Only in the notch between the rounded corners of two neighbouring stones is the side shaded, equally dark in every notch, however many stones meet there. In a pile, this shade runs on over the sides below, also where higher neighbours hide their notches.
   The bottom outline is a darker tone of the side's own colour.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
@@ -215,7 +216,7 @@ From top to bottom:
   Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up. The bounce has a gentler ease-out, the fade eases in (in every mode).
   A grabbed stone counts as lifted off the board: it no longer shades the notches of its old neighbours. Under the finger it looks as before.
-  Released, it glides back above all other stones straight into its place. All shades and shadows are drawn from the release on as they are once it lies there, so none of them changes after it has landed. The animations never block the next tap.
+  Released, it glides back above all other stones straight into its place. It joins its layer just before it arrives, once the way left is no longer than its side is thick, so its side never lies over its neighbours. All shades and shadows are drawn from the release on as they are once it lies there. The animations never block the next tap.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
