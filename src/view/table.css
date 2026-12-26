@@ -15,7 +15,6 @@
   background: radial-gradient(ellipse at 50% 35%, #2e5842 0%, #1f4031 55%, #16301f 100%);
   /* One circular corner for every stone, in stone widths; --stone is set from the measured width. */
   --radius: calc(var(--stone) * 0.09);
-  --side: #b7a77f;
 }
 
 .slot {
@@ -36,6 +35,12 @@
 
 .tight {
   will-change: opacity;
+}
+
+/* The deeper a stone lies in a stack (--depth: stones piled on it), the darker its side: a cheap stand-in for ambient occlusion. */
+.stone,
+.shadow {
+  --side: color-mix(in srgb, #000 calc(var(--depth, 0) * 7%), #b7a77f);
 }
 
 .stone {
@@ -59,17 +64,35 @@
   border-radius: var(--radius);
 }
 
+/* The soft shadows leave out the sides of the stones below (--lit, see shadeSides): stacked stones lie flush, so nothing shades their sides. */
+.cast::before,
+.tight::before,
+.tight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+.cast::before,
+.tight::before {
+  clip-path: var(--lit, none);
+}
+
 /* The wide soft shadow. It stays the same while a stone flies or falls. */
-.cast {
+.cast::before {
   box-shadow: calc(var(--edge, 3px) / 2) calc(var(--edge, 3px) / 2) 14px 4px rgba(0, 0, 0, 0.35);
 }
 
-/* The outline of the stone's bottom edge and the tight shadow: an own element, so that they can fade without a repaint. */
-.tight {
+/* The tight shadow and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
+.tight::before {
   box-shadow:
-    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 #6b5d3c,
     0 0 5px 1px rgba(0, 0, 0, 0.4),
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
+}
+
+.tight::after {
+  box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 22%, var(--side));
 }
 
 .body {
@@ -84,6 +107,16 @@
     calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 var(--side),
     calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 var(--side),
     var(--edge, 3px) var(--edge, 3px) 0 var(--side);
+}
+
+/* The shade beside the corners of neighbouring stones, on the side of the stone only: see crease in stone.ts. */
+.body::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1px - var(--edge, 3px)) calc(-1px - var(--edge, 3px)) 0;
+  background: var(--crease, none);
+  clip-path: var(--ring, none);
+  pointer-events: none;
 }
 
 .face {

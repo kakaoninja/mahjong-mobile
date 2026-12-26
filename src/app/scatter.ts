@@ -1,6 +1,6 @@
 import { faceUrls } from '../art/faces';
 import { createSlots, measure, placeSlots } from '../view/table';
-import { E, K, RATIO, type Piece, createPiece, drop, layer, snap, style, translate } from '../view/stone';
+import { E, K, RATIO, type Piece, createPiece, drop, layer, shadeSides, snap, style, translate, visibleSides } from '../view/stone';
 import type { Deal } from '../game/types';
 import type { Settings } from './storage';
 
@@ -189,11 +189,16 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     const h = holderGeometry();
     holder.style.setProperty('--stone', `${h.w}px`);
     placeSlots(holderSlots, h);
-    spots.forEach((s, i) => {
-      const p = pieces[i];
+    const stones = spots.map((s, i) => {
       const b = body(s, g);
-      style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px`, transform: translate(snap(b.x), snap(b.y)) });
-      layer(p, s.z * 1000 + 500 + i, s.z * 1000 + 499);
+      return { stone: i, left: snap(b.x), top: snap(b.y), layer: s.z, z: s.z * 1000 + 500 + i };
+    });
+    const sides = visibleSides(stones, g.w);
+    stones.forEach((s, i) => {
+      const p = pieces[i];
+      style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px`, transform: translate(s.left, s.top) });
+      layer(p, s.z, s.layer * 1000 + 499);
+      shadeSides(p, s, sides, g.w);
     });
   }
 

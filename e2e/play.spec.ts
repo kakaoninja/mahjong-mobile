@@ -884,3 +884,52 @@ test.describe('upside-down switch', () => {
     await expect(page.locator('.table-host .stone[data-side="back"]')).toHaveCount(0);
   });
 });
+
+test('an upper stone shades the faces beside it; the sides under it have one even colour each, darker further down', async ({ page }) => {
+  // A stack of three beside a single stone.
+  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic' });
+  const game = { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 2, 0]] as const } };
+  await open(page, game);
+  await expect(liveStones(page)).toHaveCount(4);
+  const shot = (await page.screenshot()).toString('base64');
+  const { sides, near, clear } = await page.evaluate(async (shot) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [img.width, img.height];
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const scale = img.width / innerWidth;
+    /** The red value at a point of the page. */
+    const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
+    const box = (s: number) => document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
+    const single = box(3);
+    // Down across the bottom side of each stone, from the top one, clear of the outline of the stone above.
+    const sides = [2, 1, 0].map((s) => [0.03, 0.045, 0.06, 0.075].map((d) => at(box(s).x + box(s).width / 2, box(s).bottom + d * box(s).width)));
+    const y = single.y + single.height / 2;
+    return { sides, near: at(single.x + 4, y), clear: at(single.right - 4, y) };
+  }, shot);
+  // One step of rounding is not a gradient.
+  for (const side of sides) expect(Math.max(...side) - Math.min(...side)).toBeLessThanOrEqual(1);
+  expect(sides[0][0] - sides[1][0]).toBeGreaterThan(5);
+  expect(sides[1][0] - sides[2][0]).toBeGreaterThan(5);
+  expect(clear - near).toBeGreaterThan(5);
+});
+
+test('only a stone covered by neighbours of its layer has a shaded notch, and it goes with them', async ({ page }) => {
+  // Two stones in a column and two more in another: each upper one lies under the corners of the lower one.
+  const column = seedGame({ faces: [0, 0, 1, 1], mode: 'classic' });
+  const positions = [[0, 0, 0], [0, 0, 2], [0, 6, 0], [0, 6, 2]] as const;
+  await open(page, { ...column, deal: { ...column.deal, positions } });
+  await expect(liveStones(page)).toHaveCount(4);
+  const shaded = () =>
+    liveStones(page).evaluateAll((els) =>
+      els.filter((el) => getComputedStyle(el.querySelector('.body')!, '::before').backgroundImage !== 'none').map((el) => (el as HTMLElement).dataset.stone),
+    );
+  expect((await shaded()).sort()).toEqual(['0', '2']);
+  await page.locator('.table-host .stone[data-stone="2"]').click();
+  await page.locator('.table-host .stone[data-stone="3"]').click();
+  await expect(liveStones(page)).toHaveCount(2);
+  expect(await shaded()).toEqual(['0']);
+});

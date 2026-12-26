@@ -192,6 +192,10 @@ From top to bottom:
 - Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
 - Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
   A shadow only falls on lower layers and the table, never on stones of the same height.
+  It never darkens the sides of stones: stacked stones lie flush, so an upper stone casts no shadow on the sides of those under it.
+  Instead, each side has one even colour, slightly darker for every stone piled on it.
+  Only in the notch between the rounded corners of two neighbouring stones is the side shaded.
+  The bottom outline is a darker tone of the side's own colour.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
   Without it, the back fills the whole stone, also while it turns over.

@@ -3,7 +3,7 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
-import { E, K, RATIO, type Piece, type Side, createPiece, drop, layer, snap, style, translate } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Side, type VisibleSide, createPiece, drop, layer, shadeSides, snap, style, translate, uncut, visibleSides } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. */
@@ -16,11 +16,10 @@ export interface Table {
   flyIn(): void;
 }
 
-/** Thickness of a stone, and radius of its corners as in table.css, in stone widths. Seen from almost above, only its edge shows of the thickness. */
+/** Thickness of a stone, in stone widths. Seen from almost above, only its edge shows of the thickness. */
 const THICK = 0.2;
 /** How far a turning stone is shifted per depth when it stands on its edge. More would slant it visibly. */
 const TURN_SHIFT = 0.225;
-const RADIUS = 0.09;
 /** Holder slot pitch, in stone widths. */
 const PITCH = 1.1;
 const HOLDER_WIDTH = 3 * PITCH + 1;
@@ -344,6 +343,8 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   let peek: Peek | null = null;
+  /** The visible sides of the stones as last drawn. */
+  let sides: readonly VisibleSide[] = [];
   let press: Press | null = null;
   /** The flight of the stone of a new game that lands last. Input is ignored while it runs. */
   let landing: Animation | null = null;
@@ -384,6 +385,17 @@ export function createTable(
     const lifted = selectedOf(state) === stone;
     layer(p, zOf(sp) + (lifted ? LIFT_Z : 0), shadowOf(sp));
     p.el.style.clipPath = lifted ? liftedClip(state, g, stone) : '';
+    // A stone in the holder has z 0, so nothing is cut out of its shadow.
+    shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z }, sides, g.w);
+  }
+
+  /** Finds the visible sides of the stones on the board, where they rest. Every update does so before it settles the stones. */
+  function updateSides(state: GameState, g: Geo) {
+    const lying = state.deal.positions.flatMap((_, s) => {
+      const sp = spotOf(state, s);
+      return sp?.place === 'board' ? [{ stone: s, ...pixel(g, sp), layer: sp.z, z: zOf(sp) }] : [];
+    });
+    sides = visibleSides(lying, g.w, sides);
   }
 
   /**
@@ -402,6 +414,8 @@ export function createTable(
     // Higher up, the shadow falls on more stones. A second shadow there takes over during the glide, so that nothing jumps.
     const high = p.shadow.cloneNode(true) as HTMLElement;
     high.style.zIndex = String(LEAVING_Z - 2);
+    high.style.removeProperty('--lit');
+    p.el.style.removeProperty('--crease');
     root.append(high);
     const raisedShadow: Piece = { el: high, shadow: high };
     fading.add(raisedShadow);
@@ -436,6 +450,7 @@ export function createTable(
     peek = { stone, piece, left, top };
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
+    uncut(piece);
     piece.el.style.clipPath = '';
   }
 
@@ -569,6 +584,7 @@ export function createTable(
     const clank = classic && pair && prev ? clankPlan(prev, pair, g, flipping) : null;
     let moveMs = classic ? (clank ? clank.total : 0) : holderPair ? pairMs + MS : MS;
 
+    updateSides(next, g);
     next.deal.positions.forEach((_, s) => {
       const sp = spotOf(next, s);
       let p = els.get(s);

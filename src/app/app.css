@@ -178,7 +178,6 @@ a:focus-visible {
   --stone: 28px;
   --radius: calc(var(--stone) * 0.09);
   --edge: calc(var(--stone) * 0.09);
-  --side: #b7a77f;
 }
 
 .backs {
@@ -238,7 +237,6 @@ a:focus-visible {
 .scatter {
   filter: blur(1.5px);
   --edge: calc(var(--stone) * 0.09);
-  --side: #b7a77f;
 }
 
 .switch {
