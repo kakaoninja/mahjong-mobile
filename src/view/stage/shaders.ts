@@ -88,10 +88,14 @@ uniform float shadowTop; // px
 uniform float occlusion; // 0: none
 vec3 unblocked(vec3 world, vec3 n, float w) {
   if (occlusion == 0.0) return vec3(1.0);
+  // Every pixel looks at slightly other places, or the few of them would draw steps (interleaved gradient noise, Jorge Jimenez).
+  float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float sum = 0.0;
-  for (int i = 0; i < 30; i++) {
-    float far = REACH * (0.1 + 0.9 * (float(i) + 0.5) / 30.0);
-    float angle = 2.39996 * float(i);
+  for (int i = 0; i < 32; i++) {
+    // Closer together near the point, or a wide reach would lose the dark line where things touch.
+    float part = (float(i) + shift) / 32.0;
+    float far = 0.045 + REACH * part * part;
+    float angle = 2.39996 * (float(i) + shift);
     vec2 to = far * vec2(cos(angle), sin(angle));
     // From a side, look away from the stone itself.
     to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
@@ -100,7 +104,7 @@ vec3 unblocked(vec3 world, vec3 n, float w) {
     sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
   }
   // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
-  return exp(-occlusion * sum / 15.0 * vec3(0.85, 1.0, 1.4));
+  return exp(-occlusion * sum / 16.0 * vec3(0.85, 1.0, 1.4));
 }
 /**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
@@ -118,6 +122,7 @@ uniform ivec2 grid; // columns, rows
 out vec2 onFace;
 out vec2 uv;
 out vec3 facing;
+out vec3 level; // where the whole face, back or side looks, without its round rim
 out vec3 atShadow;
 out vec3 inSpace;
 flat out float kind;
@@ -130,6 +135,7 @@ void main() {
   atShadow = toShadow(world);
   inSpace = world;
   facing = turned(normal);
+  level = part == 2.0 ? facing : turned(vec3(0.0, 0.0, part == 0.0 ? 1.0 : -1.0));
   onFace = p.xy;
   kind = part;
   opacity = state.x;
@@ -151,6 +157,7 @@ uniform float scale; // device px per css px
 in vec2 onFace;
 in vec2 uv;
 in vec3 facing;
+in vec3 level;
 in vec3 atShadow;
 in vec3 inSpace;
 flat in float kind;
@@ -158,17 +165,18 @@ flat in float opacity;
 flat in float selected;
 out vec4 result;
 void main() {
-  vec3 colour;
-  if (kind == 2.0) colour = mix(SIDE, SELECTED_SIDE, selected);
-  else {
-    colour = kind == 0.0 ? texture(faces, uv).rgb : texture(back, uv).rgb;
+  vec3 n = normalize(facing);
+  vec3 colour = mix(SIDE, SELECTED_SIDE, selected);
+  if (kind != 2.0) {
+    // Round the rim, the face turns into the side.
+    float flatness = dot(n, normalize(level));
+    colour = mix(colour, kind == 0.0 ? texture(faces, uv).rgb : texture(back, uv).rgb, flatness * flatness);
     if (selected > 0.0) {
       vec2 q = abs(onFace) - vec2(0.5, 0.5 * RATIO) * w - vec2(0.0, stretch) + RADIUS * w;
       float inside = RADIUS * w - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
       colour = mix(colour, RING, clamp((RING_WIDTH - inside) * scale + 0.5, 0.0, 1.0));
     }
   }
-  vec3 n = normalize(facing);
   vec3 open = unblocked(inSpace, n, w);
   vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * open;
   float sun = max(dot(n, LIGHT), 0.0);

@@ -102,12 +102,12 @@ const SHADOW_TEXELS = 24;
 /** Level surfaces less than this below what casts the shadow stay lit, in stone widths. */
 const SHADOW_BIAS = 0.03;
 /** How far around a point things take fill light away from it, in stone widths, and how strongly. */
-const REACH = 0.45;
+const REACH = 3;
 const OCCLUSION = 3;
 /** The share of it that also dims the sun. Without it, corners between walls that face the light would hardly show. */
 const IN_SUN = 0.6;
 /** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
-const HEIGHT_TEXELS = 10;
+const HEIGHT_TEXELS = 8;
 /** Heights up to which shadows and depths differ, in layers. */
 const SHADOW_LAYERS = 64;
 const DEPTH_LAYERS = [-4, 1000] as const;
@@ -213,7 +213,8 @@ export function createStage(): Stage {
     shadowTexels: { value: new Vector2(1, 1) },
     shadowBias: { value: SHADOW_BIAS / (THICK * SHADOW_LAYERS) },
     shadowMap: { value: shadowMap.depthTexture! } as IUniform<Texture>,
-    heights: { value: heightMap.depthTexture! } as IUniform<Texture>,
+    // Without occlusion nothing is ever drawn into the map of heights, and with an empty one the browser draws no stones.
+    heights: { value: (occluded ? heightMap : shadowMap).depthTexture! } as IUniform<Texture>,
     heightSize: { value: new Vector2(1, 1) },
     occlusion: { value: occluded ? OCCLUSION : 0 },
     faces: { value: textureOf(faces.canvas) },
