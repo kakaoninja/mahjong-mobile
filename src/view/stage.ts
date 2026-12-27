@@ -201,7 +201,8 @@ export function createStage(): Stage {
   }
   const shadowMap = depthMap();
   const heightMap = depthMap();
-  const occluded = fast !== null;
+  // Firefox does not refuse, but it names the software that draws.
+  const occluded = fast !== null && !/llvmpipe|softpipe/i.test(String(fast.getParameter(fast.RENDERER)));
 
   let faces: Faces = blankFaces();
   const uniforms = {

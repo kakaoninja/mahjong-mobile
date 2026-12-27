@@ -24,7 +24,8 @@ jobs:
       - run: npx vitest run
       - run: npm run build
       - run: npx playwright install --with-deps chromium firefox
-      - run: npx playwright test
+      # Firefox has WebGL only with a screen.
+      - run: xvfb-run -a npx playwright test
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
