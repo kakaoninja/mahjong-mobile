@@ -81,6 +81,8 @@ const meetTime = (slotsApart: number) => (MS * (slotsApart * PITCH - 1)) / (3 * 
 const CLANK_GAP = 0.2;
 /** Classic: a selected stone lifts by half a layer in this time. */
 const LIFT_MS = 100;
+/** So many stones of a new game are shaded per frame while they fly in. All at once would block the page for many frames on a phone. */
+const SHADED_PER_FRAME = 12;
 /** One frame, in ms. */
 const FRAME_MS = 1000 / 60;
 /** At most so long before a released stone lands, its shades are drawn: see drawMs. */
@@ -371,7 +373,7 @@ export function createTable(
   const fading = new Set<Piece>();
   let shown: GameState | null = null;
   /** The measures of the last update, and the diagonal of the table then. */
-  let geo: Geo;
+  let geo: Geo | undefined;
   let diagonal = 0;
   let peek: Peek | null = null;
   /** Released stones that still lie above the board on their way back, and what ends that. */
@@ -661,6 +663,7 @@ export function createTable(
     const prev = shown;
     shown = next;
     const g = measure(root, next.deal);
+    const resized = geo?.w !== g.w;
     geo = g;
     diagonal = Math.hypot(root.clientWidth, root.clientHeight);
     const classic = next.deal.mode === 'classic';
@@ -759,7 +762,7 @@ export function createTable(
       const turned = p.el.dataset.side !== sp.side;
       p.el.dataset.side = sp.side;
       p.el.dataset.place = sp.place;
-      style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px` });
+      if (fresh || resized) style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px` });
       // Classic: a selected stone is lifted. It lifts before it flips, and an upside-down one comes down only after it has turned back.
       const lifted = sel === s;
       const lifting = lifted !== (wasSel === s);
@@ -853,7 +856,7 @@ export function createTable(
     // It also reports when the table is first shown, right after show() has drawn it at this size.
     if (shown) {
       const g = measure(root, shown.deal);
-      if ((Object.keys(g) as (keyof Geo)[]).every((k) => g[k] === geo[k])) return;
+      if ((Object.keys(g) as (keyof Geo)[]).every((k) => g[k] === geo![k])) return;
     }
     endPeek(false);
     if (shown) update(shown, false);
@@ -900,7 +903,7 @@ export function createTable(
       const state = shown;
       if (!state) return;
       // It follows the update that put the stones there. To measure anew would make the browser lay out all of them twice.
-      const g = geo;
+      const g = geo!;
       // Farther than any two points of the table, plus the stone's own diagonal: the stone starts off the screen whatever the direction.
       const reach = diagonal + Math.hypot(1, RATIO) * g.w;
       const order = fallOrder(state);
@@ -920,10 +923,19 @@ export function createTable(
         if (i === 0) landing = flight;
         fadeTight(p, 0, 1, delay + FALL_MS - LOOSEN_MS, 'backwards');
       });
-      // The shades only show once the stones lie side by side. They take long to work out, so that waits until the stones fly.
+      // The shades only show once the stones lie side by side. They take long to draw, so that waits until the stones fly, and is done a few at a time, in the order they land.
+      const waiting = [...order];
+      const shadeSome = () => {
+        // Any move shades all stones itself.
+        if (shown !== state) return;
+        for (const s of waiting.splice(-SHADED_PER_FRAME)) settle(els.get(s)!, state, geo!, s, spotOf(state, s)!);
+        if (waiting.length > 0) requestAnimationFrame(shadeSome);
+      };
       landing!.ready.then(
         () => {
-          if (shown === state) reshade(state, geo);
+          if (shown !== state) return;
+          updateResting(state, geo!);
+          shadeSome();
         },
         () => {},
       );

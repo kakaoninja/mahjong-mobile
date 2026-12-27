@@ -125,17 +125,14 @@ function outline(w: number, depth: number, less = 0): Shape {
   return points;
 }
 
-/** How far a stone lies right of and below another one, without the shift of their layers on the screen. */
-function offset(a: Lying, b: Lying, w: number): Point {
-  const shift = K * w * (a.layer - b.layer);
-  return [a.left - b.left + shift, a.top - b.top + shift];
-}
+/** How far a stone lies right of another one, without the shift of their layers on the screen. */
+const across = (a: Lying, b: Lying, w: number) => a.left - b.left + K * w * (a.layer - b.layer);
+/** How far it lies below it. */
+const down = (a: Lying, b: Lying, w: number) => a.top - b.top + K * w * (a.layer - b.layer);
 
 /** Whether a stone lies on another one, at least with a part of it. 1 px is for rounding. */
 function liesOn(upper: Lying, lower: Lying, w: number): boolean {
-  if (upper.layer !== lower.layer + 1) return false;
-  const [dx, dy] = offset(upper, lower, w);
-  return Math.abs(dx) < w - 1 && Math.abs(dy) < RATIO * w - 1;
+  return upper.layer === lower.layer + 1 && Math.abs(across(upper, lower, w)) < w - 1 && Math.abs(down(upper, lower, w)) < RATIO * w - 1;
 }
 
 /**
@@ -144,9 +141,10 @@ function liesOn(upper: Lying, lower: Lying, w: number): boolean {
  * At the other ends, the sides have a band of crease.
  */
 function cornered(o: Lying, s: Lying, w: number): boolean {
-  const [dx, dy] = offset(o, s, w);
-  const [x, y] = [dx / w, dy / (RATIO * w)];
-  const [near, far] = [Math.min(x, y), Math.max(x, y)];
+  const x = across(o, s, w) / w;
+  const y = down(o, s, w) / (RATIO * w);
+  const near = Math.min(x, y);
+  const far = Math.max(x, y);
   return near > 0.1 && near < 0.9 && far > 0.9 && far < 1.1;
 }
 
@@ -184,6 +182,35 @@ export function atRest(stones: readonly Lying[], w: number, top: number): Rest[]
 
 const px = (n: number) => Math.round(n * 100) / 100;
 
+/** A shape as a part of a CSS path, moved right and down by x, y. */
+const pathOf = (shape: Shape, x = 0, y = 0) => `M${shape.map(([a, b]) => `${px(a + x)} ${px(b + y)}`).join('L')}Z`;
+
+/**
+ * The parts of the shades that are the same for many stones, as they follow from the stone width alone: written once, as that is most of the work of a reshade.
+ * `made` holds those that also follow from a few numbers, named by them.
+ */
+interface Parts {
+  w: number;
+  ring: string;
+  face: Shape;
+  whole: Shape;
+  made: Map<string, string>;
+}
+let parts: Parts | undefined;
+function partsFor(w: number): Parts {
+  if (parts?.w !== w) {
+    // The side and its outline: between the outline of the whole stone and that of the face.
+    const ring = `path(evenodd, "${pathOf(outline(w, E * w + 1, 0.6))}${pathOf(outline(w, 0))}")`;
+    parts = { w, ring, face: outline(w, 0, 1.5), whole: outline(w, E * w + 1, 1.5), made: new Map() };
+  }
+  return parts;
+}
+function once({ made }: Parts, name: string, make: () => string): string {
+  let part = made.get(name);
+  if (part === undefined) made.set(name, (part = make()));
+  return part;
+}
+
 /** What put() last wrote. */
 const written = new WeakMap<HTMLElement, Map<string, string>>();
 
@@ -215,6 +242,27 @@ export function clipSoft(shadow: HTMLElement, clip: string) {
 /** How much of a shade a lifted stone gets: it is only half a layer up. The same share as in table.css. */
 const LIFTED = 2 / 3;
 
+/** Where the visible part of a side starts, behind a rounded corner. */
+const edgeOf = (w: number) => RADIUS * w * 0.6;
+
+/**
+ * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
+ * `into` is 1 when x - y grows into the side, -1 when it shrinks. With `both`, it is darkest at `at` and fades to both sides.
+ * So it does on a lifted stone, where the part behind the corner shows too: there it fades slowly, into the shade along the neighbour.
+ */
+function band(w: number, at: number, into: number, wide: number, dark: number, both: boolean, lifted: boolean): string {
+  const edge = edgeOf(w);
+  const most = lifted ? dark * LIFTED : dark;
+  const stop = (share: number, s: number) => `rgba(0, 0, 0, ${px(most * share)}) calc(50% + ${px((into * (at - (w - RATIO * w) / 2) + s) / Math.SQRT2)}px)`;
+  const [deep, long] = both ? [0, edge + wide] : [edge - wide, 2 * wide];
+  const back = Math.min(-RADIUS * w, deep);
+  const slow = lifted ? 2.5 * long : long;
+  const fade = [[1, 0], [0.65, 0.25], [0.35, 0.5], [0.12, 0.75], [0, 1]];
+  const behind = both ? fade.map(([share, s]) => stop(share, deep - slow * s)).reverse() : [stop(0, back), stop(1, back)];
+  const stops = [...behind, ...fade.map(([share, s]) => stop(share, deep + long * s))];
+  return `linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`;
+}
+
 /**
  * Shades the corners of a stone's side (--crease), where it meets other stones of its layer. Each side is looked at in two halves, the length of the grid's steps.
  * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
@@ -227,34 +275,20 @@ const LIFTED = 2 / 3;
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
-  const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
+  const shared = partsFor(w);
+  const [r, h] = [RADIUS * w, RATIO * w];
   if (me) {
     const lifted = me.layer !== own.layer;
-    const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
-    /** Where the visible part of a side starts, behind a rounded corner. */
-    const edge = r * 0.6;
-    /** The stone of this layer that lies at a point. */
+    const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 1.5 * w && Math.abs(o.top - me.top) < 1.5 * h);
+    /** The stone of this layer that lies at a point, at most a quarter of a stone beside this one. */
     const stoneAt = (x: number, y: number) =>
       near.find((o) => {
-        const [dx, dy] = [x - (o.left - me.left), y - (o.top - me.top)];
+        const dx = x - (o.left - me.left);
+        const dy = y - (o.top - me.top);
         return dx > 0 && dx < w && dy > 0 && dy < h;
       });
-    /**
-     * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
-     * `into` is 1 when x - y grows into the side, -1 when it shrinks. With `both`, it is darkest at `at` and fades to both sides.
-     * So it does on a lifted stone, where the part behind the corner shows too: there it fades slowly, into the shade along the neighbour.
-     */
-    const band = (at: number, into: number, wide: number, dark: number, both = lifted) => {
-      if (lifted) dark *= LIFTED;
-      const stop = (share: number, s: number) => `rgba(0, 0, 0, ${px(dark * share)}) calc(50% + ${px((into * (at - (w - h) / 2) + s) / Math.SQRT2)}px)`;
-      const [deep, long] = both ? [0, edge + wide] : [edge - wide, 2 * wide];
-      const back = Math.min(-r, deep);
-      const slow = lifted ? 2.5 * long : long;
-      const fade = [[1, 0], [0.65, 0.25], [0.35, 0.5], [0.12, 0.75], [0, 1]];
-      const behind = both ? fade.map(([share, s]) => stop(share, deep - slow * s)).reverse() : [stop(0, back), stop(1, back)];
-      const stops = [...behind, ...fade.map(([share, s]) => stop(share, deep + long * s))];
-      shades.push(`linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`);
-    };
+    const add = (at: number, into: number, wide: number, dark: number, both = lifted) =>
+      shades.push(once(shared, `band ${at} ${into} ${wide} ${dark} ${both} ${lifted}`, () => band(w, at, into, wide, dark, both, lifted)));
     for (const bottom of [true, false]) {
       const half = (bottom ? w : h) / 2;
       /** The stone at half `i` of the side: beside it, or level with this stone. */
@@ -276,9 +310,9 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           const into = bottom ? -step : step;
           // At the lower right corner, both sides are hidden: one band for the two.
           if (here && next > 1) {
-            if (bottom) band(at, into, edge, 0.7, true);
-          } else if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
-          else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
+            if (bottom) add(at, into, edgeOf(w), 0.7, true);
+          } else if (step < 0 && out) add(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
+          else if (level || next === 1) add(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
     }
@@ -291,8 +325,7 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
   const up = me ? me.left - own.left : 0;
   const fade = (to: string, from: number) => `linear-gradient(to ${to}, transparent ${px(from + up * 0.5)}px, #000 ${px(from + up * 1.1)}px)`;
   put(p.el, '--fade', up > 0 ? `${fade('right', w)}, ${fade('bottom', RATIO * w)}` : '');
-  const ring = [outline(w, e + 1, 0.6), outline(w, 0)].map((shape) => `M${shape.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}Z`);
-  put(p.el, '--ring', `path(evenodd, "${ring.join('')}")`);
+  put(p.el, '--ring', shared.ring);
   put(p.el, '--crease', shades.join());
 }
 
@@ -310,14 +343,16 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
   }
   const lifted = own.layer !== me.layer;
   const [h, e, away] = [RATIO * w, E * w, 4 * w];
-  const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
+  const shared = partsFor(w);
+  /** The outline of the stone where the box lies: see outline. */
+  const path = (depth: number) => once(shared, `box ${depth}`, () => pathOf(outline(w, depth), away));
   const [wide, faceClose, close] = [0.35, 0.45, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
   const shades = (o: Rest, layer: number) =>
     lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w);
   // At rest up to the middle of the pixel after the outline, or a light line would stay between the layers.
-  const side = [me.layer, path(outline(w, lifted ? e : e + 1.5)) + path(outline(w, 0))] as const;
+  const side = [me.layer, path(lifted ? e : e + 1.5) + path(0)] as const;
   const drawn: { shadow: string; clip: string }[] = [];
-  for (const [layer, clip] of lifted ? [[me.layer + 1, path(outline(w, e))] as const, side] : [side]) {
+  for (const [layer, clip] of lifted ? [[me.layer + 1, path(e)] as const, side] : [side]) {
     const shadows: string[] = [];
     for (const o of stones) {
       if (o.stone === me.stone || !shades(o, layer)) continue;
@@ -374,14 +409,15 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
   }
   const h = RATIO * w;
   const far = E * w + SHADE_PX;
-  const [face, whole] = [outline(w, 0, 1.5), outline(w, E * w + 1, 1.5)];
+  const shared = partsFor(w);
   let path = '';
   for (const s of stones) {
     // A lifted stone lies one layer higher than its place: it also shades the stones beside it.
     if (s.stone === own.stone || s.layer < layer - 1 || s.layer >= own.layer) continue;
     const [dx, dy] = [s.left - own.left, s.top - own.top];
     if (Math.abs(dx) > w + far || Math.abs(dy) > h + far) continue;
-    path += `M${(s.pile > 0 || shadesPile(me, s, stones, w) ? face : whole).map(([x, y]) => `${px(x + dx)} ${px(y + dy)}`).join('L')}Z`;
+    const shape = s.pile > 0 || shadesPile(me, s, stones, w) ? 'face' : 'whole';
+    path += once(shared, `${shape} ${dx} ${dy}`, () => pathOf(shared[shape], dx, dy));
   }
   clipSoft(p.shadow, `path("${path}")`);
 }

@@ -38,7 +38,7 @@ function computeBelowWindow(current: Mapping, z: number): TilesWindow | null {
 	return minX > maxX || minY > maxY ? null : expandWindow(minX, maxX, minY, maxY);
 }
 
-function bucketCandidates(present: Set<string>, z: number, win: TilesWindow): {
+function bucketCandidates(present: Set<number>, z: number, win: TilesWindow): {
 	bridgeLarge: Array<[number, number]>;
 	bridgeSmall: Array<[number, number]>;
 	direct: Array<[number, number]>;
@@ -77,7 +77,7 @@ function computeLevelBudget(remaining: number): number {
 }
 
 function addWithMirrors(
-	present: Set<string>,
+	present: Set<number>,
 	result: Mapping,
 	z: number,
 	x: number,
@@ -112,7 +112,7 @@ function growLevel(current: Mapping, z: number, mirrorX: boolean, mirrorY: boole
 		return current;
 	}
 
-	const present = new Set<string>(current.map(p => key(p[0], p[1], p[2])));
+	const present = new Set<number>(current.map(p => key(p[0], p[1], p[2])));
 
 	const { bridgeLarge, bridgeSmall, direct } = bucketCandidates(present, z, win);
 
@@ -170,7 +170,7 @@ function makeMirrorFns(mapping: Mapping): { mirX: (x: number) => number; mirY: (
 
 function tryPlaceOrbit(
 	mapping: Mapping,
-	present: Set<string>,
+	present: Set<number>,
 	z: number,
 	x: number,
 	y: number,
@@ -211,7 +211,7 @@ function tryPlaceOrbit(
 }
 
 function symmetricFill(mapping: Mapping, mirrorX: boolean, mirrorY: boolean): Mapping {
-	const present = new Set<string>(mapping.map(p => key(p[0], p[1], p[2])));
+	const present = new Set<number>(mapping.map(p => key(p[0], p[1], p[2])));
 	const { mirX, mirY } = makeMirrorFns(mapping);
 	let progress = true;
 	while (progress && mapping.length < TARGET_COUNT) {
@@ -251,7 +251,7 @@ function computeWindow(mapping: Mapping): TilesWindow {
 	return expandWindow(minX, maxX, minY, maxY);
 }
 
-function tryAddOne(mapping: Mapping, present: Set<string>, win: TilesWindow): boolean {
+function tryAddOne(mapping: Mapping, present: Set<number>, win: TilesWindow): boolean {
 	const candidates: Array<[number, number, number]> = [];
 	for (let z = Z_MAX; z >= 0; z--) {
 		for (let y = win.minY; y <= win.maxY; y++) {
@@ -276,7 +276,7 @@ function ensureEven(mapping: Mapping): Mapping {
 	if (!isOdd(mapping.length)) {
 		return mapping;
 	}
-	const present = new Set<string>(mapping.map(p => key(p[0], p[1], p[2])));
+	const present = new Set<number>(mapping.map(p => key(p[0], p[1], p[2])));
 	const win = computeWindow(mapping);
 	tryAddOne(mapping, present, win);
 	return mapping;

@@ -1,6 +1,6 @@
 import { HOLDER_SLOTS, type Deal, type Level, type Mode, type Position, type StoneSet } from './types';
 import { neighbours, isFree, type Neighbours } from './free';
-import { FIRST_FLOWER, FIRST_SEASON, kindOf, matches } from './faces';
+import { FIRST_FLOWER, FIRST_SEASON, kindOf } from './faces';
 import { rng } from './layout/rng';
 import { generateRandomMapping } from './layout/random-layout';
 import { setLimits, X_MAX, Y_MAX, type BoardSize } from './layout/consts';
@@ -226,15 +226,20 @@ function dependents(all: readonly Neighbours[]): number[][] {
 
 /** The stones still on the board, with their freedom kept up to date as stones leave. */
 class Board {
-  readonly gone: boolean[];
-  readonly free: boolean[];
-
-  constructor(
+  private constructor(
     private readonly all: readonly Neighbours[],
     private readonly dependents: readonly number[][],
-  ) {
-    this.gone = all.map(() => false);
-    this.free = all.map((_, i) => isFree(all, this.gone, i));
+    readonly gone: boolean[],
+    readonly free: boolean[],
+  ) {}
+
+  static full(all: readonly Neighbours[], dependents: readonly number[][]): Board {
+    const gone = all.map(() => false);
+    return new Board(all, dependents, gone, all.map((_, i) => isFree(all, gone, i)));
+  }
+
+  copy(): Board {
+    return new Board(this.all, this.dependents, [...this.gone], [...this.free]);
   }
 
   remove(stone: number): void {
@@ -253,10 +258,10 @@ class Board {
   }
 }
 
-function findPair(stones: readonly number[], faces: readonly number[]): [number, number] | undefined {
+function findPair(stones: readonly number[], kinds: readonly number[]): [number, number] | undefined {
   for (let x = 0; x < stones.length; x++) {
     for (let y = x + 1; y < stones.length; y++) {
-      if (matches(faces[stones[x]], faces[stones[y]])) {
+      if (kinds[stones[x]] === kinds[stones[y]]) {
         return [stones[x], stones[y]];
       }
     }
@@ -265,23 +270,23 @@ function findPair(stones: readonly number[], faces: readonly number[]): [number,
 }
 
 /** Shelf bot: sees all faces, takes any available pair, otherwise parks a random free stone. */
-function shelfBotWins(board: Board, faces: readonly number[]): boolean {
+function shelfBotWins(board: Board, kinds: readonly number[]): boolean {
   const holder: number[] = [];
-  let left = faces.length;
+  let left = kinds.length;
   for (;;) {
     if (left === 0) {
       return true;
     }
     const free = board.freeStones();
-    const partner = free.find((i) => holder.some((h) => matches(faces[h], faces[i])));
+    const partner = free.find((i) => holder.some((h) => kinds[h] === kinds[i]));
     if (partner !== undefined) {
-      const h = holder.findIndex((x) => matches(faces[x], faces[partner]));
+      const h = holder.findIndex((x) => kinds[x] === kinds[partner]);
       holder.splice(h, 1);
       board.remove(partner);
       left -= 2;
       continue;
     }
-    const pair = findPair(free, faces);
+    const pair = findPair(free, kinds);
     if (pair) {
       board.remove(pair[0]);
       board.remove(pair[1]);
@@ -299,12 +304,12 @@ function shelfBotWins(board: Board, faces: readonly number[]): boolean {
 }
 
 /** A uniformly random pair of free stones with the same kind, or undefined when there is none. */
-function randomMatchingPair(free: readonly number[], faces: readonly number[]): [number, number] | undefined {
+function randomMatchingPair(free: readonly number[], kinds: readonly number[]): [number, number] | undefined {
   // Counts of free stones per kind; each new stone adds one pair for each earlier stone of its kind.
   const count = new Array<number>(KINDS).fill(0);
   let pairs = 0;
   for (const i of free) {
-    const k = kindOf(faces[i]);
+    const k = kinds[i];
     pairs += count[k];
     count[k]++;
   }
@@ -315,7 +320,7 @@ function randomMatchingPair(free: readonly number[], faces: readonly number[]): 
   for (let k = 0; k < count.length; k++) {
     const same = count[k] * (count[k] - 1) / 2;
     if (r < same) {
-      const stones = free.filter((i) => kindOf(faces[i]) === k);
+      const stones = free.filter((i) => kinds[i] === k);
       return [takeRandom(stones), takeRandom(stones)];
     }
     r -= same;
@@ -324,13 +329,13 @@ function randomMatchingPair(free: readonly number[], faces: readonly number[]): 
 }
 
 /** Classic bot: sees all faces and removes a random free matching pair until none is left. */
-function randomPairBotWins(board: Board, faces: readonly number[]): boolean {
-  let left = faces.length;
+function randomPairBotWins(board: Board, kinds: readonly number[]): boolean {
+  let left = kinds.length;
   for (;;) {
     if (left === 0) {
       return true;
     }
-    const pair = randomMatchingPair(board.freeStones(), faces);
+    const pair = randomMatchingPair(board.freeStones(), kinds);
     if (!pair) {
       return false;
     }
@@ -340,7 +345,8 @@ function randomPairBotWins(board: Board, faces: readonly number[]): boolean {
   }
 }
 
-type Bot = (board: Board, faces: readonly number[]) => boolean;
+/** Plays one game to its end. `kinds` has the kind of each stone, see kindOf(). */
+type Bot = (board: Board, kinds: readonly number[]) => boolean;
 
 /** Games the bot plays to confirm a candidate that passed its first games. */
 const CONFIRM_GAMES = 400;
@@ -351,10 +357,10 @@ const DEALINGS_PER_LAYOUT = 4;
  * Plays games and returns the wins. It stops early once the win rate is out of range for certain,
  * so `played` can be less than `games` then.
  */
-function playGames(all: readonly Neighbours[], deps: readonly number[][], faces: readonly number[], bot: Bot, games: number, minRate: number, maxRate: number): { wins: number; played: number } {
+function playGames(start: Board, kinds: readonly number[], bot: Bot, games: number, minRate: number, maxRate: number): { wins: number; played: number } {
   let wins = 0;
   for (let played = 1; played <= games; played++) {
-    if (bot(new Board(all, deps), faces)) {
+    if (bot(start.copy(), kinds)) {
       wins++;
     }
     const left = games - played;
@@ -372,11 +378,12 @@ function rateMiss(wins: number, played: number, spec: Spec): number {
 }
 
 /** Miss of a dealing: 0 when its win rate is in range. A candidate that passes is confirmed with more games. */
-function testDealing(all: readonly Neighbours[], deps: readonly number[][], faces: readonly number[], bot: Bot, spec: Spec): number {
-  const first = playGames(all, deps, faces, bot, spec.games, spec.minRate, spec.maxRate);
+function testDealing(start: Board, faces: readonly number[], bot: Bot, spec: Spec): number {
+  const kinds = faces.map(kindOf);
+  const first = playGames(start, kinds, bot, spec.games, spec.minRate, spec.maxRate);
   let miss = rateMiss(first.wins, first.played, spec);
   if (miss === 0) {
-    const more = playGames(all, deps, faces, bot, CONFIRM_GAMES, 0, 1);
+    const more = playGames(start, kinds, bot, CONFIRM_GAMES, 0, 1);
     miss = rateMiss(first.wins + more.wins, first.played + more.played, spec);
   }
   return miss;
@@ -424,14 +431,14 @@ export function generateDealReport(level: Level, options: DealOptions): DealRepo
       continue;
     }
     const all = neighbours(positions);
-    const deps = dependents(all);
+    const start = Board.full(all, dependents(all));
     for (let d = 0; d < DEALINGS_PER_LAYOUT && candidates < MAX_CANDIDATES; d++) {
       const dealt = dealer(all, positions, pool);
       if (!dealt) {
         break;
       }
       candidates++;
-      const miss = testDealing(all, deps, dealt.faces, bot, spec);
+      const miss = testDealing(start, dealt.faces, bot, spec);
       if (miss === 0) {
         return { deal: buildDeal(options, level, spec, positions, dealt), inRange: true, candidates };
       }

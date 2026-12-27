@@ -46,7 +46,7 @@ function mirrorBaseLayer(mirrorX: boolean, mirrorY: boolean, baseLayer: Mapping)
 
 	// Build a set for fast duplicate/overlap checks at z=0 (base layer)
 	const mapping: Mapping = [...baseLayer];
-	const present = new Set<string>(mapping.map(([z, x, y]) => key(z, x, y)));
+	const present = new Set<number>(mapping.map(([z, x, y]) => key(z, x, y)));
 
 	// Helper to attempt adding a mirrored coordinate with safety checks
 	const tryAddMirror = (z: number, x: number, y: number) => {

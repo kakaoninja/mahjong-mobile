@@ -15,8 +15,10 @@ export function shuffleArray<T>(array: Array<T>): Array<T> {
 
 export type NonEmptyArray<T> = [T, ...Array<T>];
 
-export function key(z: number, x: number, y: number): string {
-	return `${z}|${x}|${y}`;
+// A number, unlike in the original: the generator looks up so many places that joining strings took most of its time.
+// x and y reach from -1 to one step beyond the board.
+export function key(z: number, x: number, y: number): number {
+	return (z * 64 + x + 1) * 64 + y + 1;
 }
 
 export function randInt(min: number, maxInclusive: number): number {
@@ -35,7 +37,7 @@ export function inZeroTo(value: number, to: number): boolean {
 	return value >= 0 && value <= to;
 }
 
-export function blocksOverlap(present: Set<string>, z: number, x: number, y: number): boolean {
+export function blocksOverlap(present: Set<number>, z: number, x: number, y: number): boolean {
 	// Disallow placing (z,x,y) if any tile exists within the 3x3 neighborhood on the same z
 	// center (x,y) checked before via uniqueness
 	for (let dy = -1; dy <= 1; dy++) {
@@ -49,7 +51,7 @@ export function blocksOverlap(present: Set<string>, z: number, x: number, y: num
 }
 
 // Support rule used for z>0: direct below, small bridge (left+right), or large bridge (four diagonals)
-export function isSupported(present: Set<string>, z: number, x: number, y: number): boolean {
+export function isSupported(present: Set<number>, z: number, x: number, y: number): boolean {
 	if (z === 0) {
 		return true;
 	}
@@ -72,7 +74,7 @@ export function isSupported(present: Set<string>, z: number, x: number, y: numbe
 }
 
 // Try to add a tile to mapping with full validation
-export function tryAdd(present: Set<string>, mapping: Mapping, z: number, x: number, y: number): boolean {
+export function tryAdd(present: Set<number>, mapping: Mapping, z: number, x: number, y: number): boolean {
 	if (!inBounds(x, y, z)) {
 		return false;
 	}
@@ -99,7 +101,7 @@ export function buildEvenAnchors(xMax: number, yMax: number): Array<[number, num
 	return anchors;
 }
 
-export function markBufferPoints(points: Array<[number, number]>, radius: number, blocked: Set<string>, z = 0): void {
+export function markBufferPoints(points: Array<[number, number]>, radius: number, blocked: Set<number>, z = 0): void {
 	for (const [px, py] of points) {
 		for (let dy = -radius; dy <= radius; dy++) {
 			for (let dx = -radius; dx <= radius; dx++) {
@@ -113,7 +115,7 @@ export function markBufferPoints(points: Array<[number, number]>, radius: number
 	}
 }
 
-export function buildMappingFromSetZ0(present: Set<string>, xMax: number, yMax: number, step = 2): Mapping {
+export function buildMappingFromSetZ0(present: Set<number>, xMax: number, yMax: number, step = 2): Mapping {
 	const result: Mapping = [];
 	for (let y = 0; y <= yMax; y += step) {
 		for (let x = 0; x <= xMax; x += step) {
@@ -195,8 +197,8 @@ export function canPlace(
 	y0: number,
 	w: number,
 	h: number,
-	occupied: Set<string>,
-	blocked: Set<string>,
+	occupied: Set<number>,
+	blocked: Set<number>,
 	usedSizes: Set<string>,
 	cells: Array<[number, number]>,
 	allowReuse = false
@@ -228,8 +230,8 @@ export function generateBaseLayerWithShapes(
 	{ minTarget, maxTarget, xMax, yMax }: BaseLayerOptions,
 	bufferRadius = 3
 ): Mapping {
-	const occupied = new Set<string>();
-	const blocked = new Set<string>();
+	const occupied = new Set<number>();
+	const blocked = new Set<number>();
 	const usedSizes = new Set<string>();
 	const anchors = buildEvenAnchors(xMax, yMax);
 
