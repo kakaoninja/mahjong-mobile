@@ -85,8 +85,8 @@ float lit(vec3 at, float slope) {
 uniform sampler2D heights; // stone widths
 uniform vec2 heightSize; // px
 uniform float occlusion; // 0: none
-float unblocked(vec3 world, vec3 n, float w) {
-  if (occlusion == 0.0) return 1.0;
+vec3 unblocked(vec3 world, vec3 n, float w) {
+  if (occlusion == 0.0) return vec3(1.0);
   vec3 p = world / w;
   vec2 perPx = w / heightSize;
   float sum = 0.0;
@@ -100,13 +100,14 @@ float unblocked(vec3 world, vec3 n, float w) {
     float l = length(way);
     sum += max(dot(n, way) / l - 0.1, 0.0) * max(1.0 - l / (2.0 * REACH), 0.0);
   }
-  return max(1.0 - occlusion * sum / 9.0, 0.0);
+  // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
+  return exp(-occlusion * sum / 9.0 * vec3(0.85, 1.0, 1.4));
 }
 /**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
  * Light adds up linearly; the root turns the sum into a factor for sRGB, whose gamma is about 2, so no colour needs to be converted.
  */
-vec3 shade(float fill, float sun) {
+vec3 shade(vec3 fill, float sun) {
   return sqrt(fill * FILL_COLOUR + sun * SUN);
 }
 `;
@@ -169,7 +170,7 @@ void main() {
     }
   }
   vec3 n = normalize(facing);
-  float fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * unblocked(inSpace, n, w);
+  vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * unblocked(inSpace, n, w);
   float sun = max(dot(n, LIGHT), 0.0);
   if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
   result = vec4(colour * shade(fill, sun), 1.0) * opacity;
@@ -198,8 +199,8 @@ in vec3 inSpace;
 out vec4 result;
 void main() {
   float light = lit(atShadow, 0.0);
-  float open = unblocked(inSpace, vec3(0.0, 0.0, 1.0), w);
-  if (min(light, open) > 0.999) discard;
+  vec3 open = unblocked(inSpace, vec3(0.0, 0.0, 1.0), w);
+  if (min(light, open.g) > 0.999) discard;
   result = vec4(0.0, 0.0, 0.0, 1.0 - shade((FILL + FILL_SLOPE * FILL_AXIS.z) * open, LIGHT.z * light).g);
 }
 `;

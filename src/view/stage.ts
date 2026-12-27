@@ -105,8 +105,8 @@ const SHADOW_TEXELS = 24;
 /** Level surfaces less than this below what casts the shadow stay lit, in stone widths. */
 const SHADOW_BIAS = 0.03;
 /** How far around a point things take fill light away from it, in stone widths, and how strongly. */
-const REACH = 0.35;
-const OCCLUSION = 1.1;
+const REACH = 0.4;
+const OCCLUSION = 4.5;
 /** Pixels of the height map per stone width. */
 const HEIGHT_TEXELS = 24;
 /** Heights up to which shadows and depths differ, in layers. */
