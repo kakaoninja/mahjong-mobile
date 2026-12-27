@@ -258,8 +258,9 @@ test.describe('play on a hand-made board', () => {
     const target = stone(page, 4);
     const start = await centre(target);
     const transformBefore = await target.evaluate((el) => (el as HTMLElement).style.transform);
+    const { width } = (await target.boundingBox())!;
     const press = await pointerDown(page, start);
-    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (width * i) / 6 });
     await expect.poll(() => target.evaluate((el) => (el as HTMLElement).style.transform)).not.toBe(transformBefore);
     await expect(stone(page, 0)).toHaveAttribute('data-side', 'face');
     await press.up();
@@ -275,8 +276,9 @@ test.describe('play on a hand-made board', () => {
     const target = stone(page, 0);
     const start = await centre(target);
     const transformBefore = await target.evaluate((el) => (el as HTMLElement).style.transform);
+    const { width } = (await target.boundingBox())!;
     const press = await pointerDown(page, start);
-    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (width * i) / 6 });
     await expect.poll(() => target.evaluate((el) => (el as HTMLElement).style.transform)).not.toBe(transformBefore);
     await expect(target).toHaveAttribute('data-side', 'back');
     await press.up();
