@@ -1,0 +1,195 @@
+/*
+ * World: css px on the table, x to the right, y down as on the screen, z up from the table to the viewer.
+ * The view looks straight down but is sheared: what lies a layer higher shows K stone widths further up and left.
+ * The shadow map is sheared as well, along the light onto the table. So every face is level in it, and even a wide blur needs hardly any bias.
+ */
+
+/** Places a vertex of a stone in the world. Shared by picture and shadow map. */
+const PLACE = `
+in vec3 position;
+in vec3 normal;
+in float part;
+in vec4 place; // middle x, middle y, base z, turn
+in vec4 state; // opacity, bias in px, cell of the face, selected
+uniform float w;
+uniform float stretch;
+
+vec3 turned(vec3 v) {
+  float c = cos(place.w), s = sin(place.w);
+  return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
+}
+/** The point on the stone, in px. Its height is a whole number of device pixels, not exactly 4/3 of its width. */
+vec3 onStone() {
+  return vec3(position.x * w, position.y * w + sign(position.y) * stretch, position.z * w);
+}
+vec3 inWorld(vec3 p) {
+  return turned(p) + vec3(place.xy, place.z + 0.5 * THICK * w);
+}
+`;
+
+/** Where a point of the world lies in the shadow map, 0 to 1 each. */
+const TO_SHADOW = `
+uniform vec2 shadowSize; // px
+uniform float shadowTop; // px
+vec3 toShadow(vec3 p) {
+  return vec3((p.xy + SLOPE * p.z) / shadowSize, 1.0 - p.z / shadowTop);
+}
+`;
+
+const PROJECT = `
+uniform vec2 size; // px
+uniform vec2 depthRange; // px
+vec4 project(vec3 p, float bias) {
+  vec2 s = (p.xy - SHEAR * (p.z - THICK * w)) / size * 2.0 - 1.0;
+  float depth = clamp((p.z + bias - depthRange.x) / (depthRange.y - depthRange.x), 0.0, 1.0);
+  return vec4(s.x, -s.y, 1.0 - 2.0 * depth, 1.0);
+}
+`;
+
+/** How much of the light arrives: 3 x 3 filtered taps that add up to a smooth 5 x 5 tent (Ignacio Castano, "Shadow Mapping Summary"). */
+const LIT = `
+uniform highp sampler2DShadow shadowMap;
+uniform vec2 shadowTexels;
+uniform float shadowBias;
+/** slope: how steeply the surface falls away in the shadow map, in px of height per px. The blur then reaches parts of it that are nearer to the light. */
+float lit(vec3 at, float slope) {
+  // Only stones far above the board get there.
+  if (max(at.x, at.y) > 1.0) return 1.0;
+  float ref = at.z - shadowBias * (1.0 + min(slope * BLUR_BIAS, 4.0));
+  vec2 uv = at.xy * shadowTexels;
+  vec2 base = floor(uv + 0.5);
+  vec2 st = uv + 0.5 - base;
+  base = (base - 0.5) / shadowTexels;
+  vec3 uw = vec3(4.0 - 3.0 * st.x, 7.0, 1.0 + 3.0 * st.x);
+  vec3 vw = vec3(4.0 - 3.0 * st.y, 7.0, 1.0 + 3.0 * st.y);
+  vec3 u = vec3((3.0 - 2.0 * st.x) / uw.x - 2.0, (3.0 + st.x) / uw.y, st.x / uw.z + 2.0) / shadowTexels.x;
+  vec3 v = vec3((3.0 - 2.0 * st.y) / vw.x - 2.0, (3.0 + st.y) / vw.y, st.y / vw.z + 2.0) / shadowTexels.y;
+  float a = texture(shadowMap, vec3(base + vec2(u.x, v.x), ref));
+  float b = texture(shadowMap, vec3(base + vec2(u.z, v.x), ref));
+  float c = texture(shadowMap, vec3(base + vec2(u.x, v.z), ref));
+  float d = texture(shadowMap, vec3(base + vec2(u.z, v.z), ref));
+  // Most places lie far from any edge of a shadow: there the corners agree, and the rest would too.
+  float corners = a + b + c + d;
+  if (corners == 0.0 || corners == 4.0) return corners * 0.25;
+  float sum = uw.x * vw.x * a + uw.z * vw.x * b + uw.x * vw.z * c + uw.z * vw.z * d;
+  sum += uw.y * vw.x * texture(shadowMap, vec3(base + vec2(u.y, v.x), ref));
+  sum += uw.x * vw.y * texture(shadowMap, vec3(base + vec2(u.x, v.y), ref));
+  sum += uw.y * vw.y * texture(shadowMap, vec3(base + vec2(u.y, v.y), ref));
+  sum += uw.z * vw.y * texture(shadowMap, vec3(base + vec2(u.z, v.y), ref));
+  sum += uw.y * vw.z * texture(shadowMap, vec3(base + vec2(u.y, v.z), ref));
+  return sum / 144.0;
+}
+/**
+ * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
+ * Light adds up linearly; the root turns the sum into a factor for sRGB, whose gamma is about 2, so no colour needs to be converted.
+ */
+vec3 shade(float fill, float sun) {
+  return sqrt(fill * FILL_COLOUR + sun * SUN);
+}
+`;
+
+const PRECISION = 'precision highp float;\n';
+
+export const stoneVertex = `${PRECISION}${PLACE}${TO_SHADOW}${PROJECT}
+uniform ivec2 grid; // columns, rows
+out vec2 onFace;
+out vec2 uv;
+out vec3 facing;
+out vec3 atShadow;
+flat out float kind;
+flat out float opacity;
+flat out float selected;
+void main() {
+  vec3 p = onStone();
+  vec3 world = inWorld(p);
+  gl_Position = project(world, state.y);
+  atShadow = toShadow(world);
+  facing = turned(normal);
+  onFace = p.xy;
+  kind = part;
+  opacity = state.x;
+  selected = state.w;
+  vec2 at = p.xy / vec2(w, RATIO * w + 2.0 * stretch) + 0.5;
+  // Whole numbers: graphics cards round a division so that the last column would be missed.
+  int cell = int(state.z);
+  // The back is seen from the other side.
+  uv = part == 1.0 ? vec2(1.0 - at.x, at.y) : (vec2(cell % grid.x, cell / grid.x) + at) / vec2(grid);
+}
+`;
+
+export const stoneFragment = `${PRECISION}${LIT}
+uniform sampler2D faces;
+uniform sampler2D back;
+uniform float w;
+uniform float stretch;
+uniform float scale; // device px per css px
+in vec2 onFace;
+in vec2 uv;
+in vec3 facing;
+in vec3 atShadow;
+flat in float kind;
+flat in float opacity;
+flat in float selected;
+out vec4 result;
+void main() {
+  vec3 colour;
+  if (kind == 2.0) colour = mix(SIDE, SELECTED_SIDE, selected);
+  else {
+    colour = kind == 0.0 ? texture(faces, uv).rgb : texture(back, uv).rgb;
+    if (selected > 0.0) {
+      vec2 q = abs(onFace) - vec2(0.5, 0.5 * RATIO) * w - vec2(0.0, stretch) + RADIUS * w;
+      float inside = RADIUS * w - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+      colour = mix(colour, RING, clamp((RING_WIDTH - inside) * scale + 0.5, 0.0, 1.0));
+    }
+  }
+  vec3 n = normalize(facing);
+  float fill = FILL + FILL_SLOPE * dot(n, FILL_AXIS);
+  float sun = max(dot(n, LIGHT), 0.0);
+  if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
+  result = vec4(colour * shade(fill, sun), 1.0) * opacity;
+}
+`;
+
+/** The table itself is CSS below the canvas; here it is only the darkness that a shadow brings, as strong as on a face. */
+export const tableVertex = `${PRECISION}
+in vec2 corner;
+uniform float w;
+${TO_SHADOW}${PROJECT}
+out vec3 atShadow;
+void main() {
+  vec3 world = vec3(corner * size + SHEAR * -THICK * w, 0.0);
+  gl_Position = project(world, 0.0);
+  atShadow = toShadow(world);
+}
+`;
+
+export const tableFragment = `${PRECISION}${LIT}
+in vec3 atShadow;
+out vec4 result;
+void main() {
+  float light = lit(atShadow, 0.0);
+  if (light > 0.999) discard;
+  result = vec4(0.0, 0.0, 0.0, 1.0 - shade(FILL + FILL_SLOPE * FILL_AXIS.z, LIGHT.z * light).g);
+}
+`;
+
+export const shadowVertex = `${PRECISION}${PLACE}${TO_SHADOW}
+flat out float opacity;
+void main() {
+  vec3 at = toShadow(inWorld(onStone()));
+  gl_Position = vec4(at.xy * 2.0 - 1.0, clamp(at.z, 0.0, 1.0) * 2.0 - 1.0, 1.0);
+  opacity = state.x;
+}
+`;
+
+/** A fading stone leaves out more and more texels in an even pattern of 4 x 4. The blur makes a lighter shadow of it. */
+export const shadowFragment = `${PRECISION}
+flat in float opacity;
+out vec4 unused;
+const float ORDER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy) & 3;
+  if (ORDER[at.y * 4 + at.x] + 0.5 > opacity * 16.0) discard;
+  unused = vec4(0.0);
+}
+`;

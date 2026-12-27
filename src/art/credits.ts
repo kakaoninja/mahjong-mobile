@@ -23,4 +23,10 @@ export const credits: readonly { what: string; who: string; licence: string; url
     licence: 'MIT, Copyright (c) 2016 ffalt',
     url: 'https://github.com/ffalt/mah',
   },
+  {
+    what: '3D drawing',
+    who: 'three.js',
+    licence: 'MIT, Copyright (c) 2010-2026 three.js authors',
+    url: 'https://github.com/mrdoob/three.js',
+  },
 ];
