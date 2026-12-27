@@ -113,7 +113,9 @@ void occlude(vec3 world, vec3 n) {
     // Nearby in the sharp map: past the soft edge of the other one, it would miss what stands right beside a corner.
     bool near = far < 0.3;
     to += n.xy * (0.7 * far + 1.5 / (near ? TOP_TEXELS : HEIGHT_TEXELS));
-    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + mix(0.04, OPEN_BIAS, max(n.z, 0.0)));
+    // The line of sight rises, also from a side: level, even a low stone far in front would take as much light as a high wall.
+    float up = max(n.z, 0.0);
+    vec3 way = vec3(to, far * mix(0.8, 0.4, up) + mix(0.04, OPEN_BIAS, up));
     vec3 at = world + way * w;
     vec3 spot = vec3(at.xy / heightSize, 1.0 - at.z / shadowTop);
     sum += max(dot(n, normalize(way)), 0.0) * (1.0 - (near ? texture(tops, spot) : texture(heights, spot)));
