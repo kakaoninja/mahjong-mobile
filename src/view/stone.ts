@@ -242,6 +242,9 @@ const px = (n: number) => Math.round(n * 100) / 100;
 /** A shape as a part of a CSS path, moved right and down by x, y. */
 const pathOf = (shape: Shape, x = 0, y = 0) => `M${shape.map(([a, b]) => `${px(a + x)} ${px(b + y)}`).join('L')}Z`;
 
+/** A clip to the whole stone with its side, whose face lies x, y from the clipped element. */
+export const footprint = (w: number, x: number, y: number) => `path("${pathOf(outline(w, size(w).edge), x, y)}")`;
+
 /**
  * The parts of the shades that are the same for many stones, as they follow from the stone width and the pixel ratio alone: written once, as that is most of the work of a reshade.
  * `made` holds those that also follow from a few numbers, named by them.
