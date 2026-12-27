@@ -20,7 +20,16 @@ export default defineConfig({
   projects: [
     // Firefox runs only the animation measurements and the start of the fall; isMobile is not supported there.
     // It comes first: its few long tests would leave most workers idle at the end.
-    { name: 'firefox', testMatch: /(animation|fall)\.spec\.ts/, use: { browserName: 'firefox', viewport: { width: 1280, height: 800 } } },
+    {
+      name: 'firefox',
+      testMatch: /(animation|fall)\.spec\.ts/,
+      use: {
+        browserName: 'firefox',
+        viewport: { width: 1280, height: 800 },
+        // When several start at once on a slow machine, its check of the graphics can take too long, and then it turns WebGL off.
+        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+      },
+    },
     { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
   ],
