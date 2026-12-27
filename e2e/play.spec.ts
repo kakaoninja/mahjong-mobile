@@ -951,6 +951,36 @@ test('an upper stone shades the faces beside it; the sides darken downwards in o
   expect(clear - near).toBeGreaterThan(5);
 });
 
+test('the shadow beside a stone climbs up its side from the ground, but not where the side goes on in that of a stone below', async ({ page }) => {
+  // A pile of two alone, and a stone half a stone down on two others: the upper half of its right side stands on the face of a fourth one, the lower half is flush.
+  const positions = [[0, 0, 0], [1, 0, 0], [0, 4, 0], [0, 4, 2], [0, 6, 0], [1, 4, 1]] as const;
+  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
+  await open(page, { ...row, deal: { ...row.deal, positions } });
+  await expect(liveStones(page)).toHaveCount(6);
+  const shot = (await page.screenshot()).toString('base64');
+  const [table, flush, half] = await page.evaluate(async (shot) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [img.width, img.height];
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const scale = img.width / innerWidth;
+    const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
+    // How much darker each side is just above its outline than near the face. The side is 0.09 stone widths wide.
+    return [0, 1, 5].map((s) => {
+      const { left, top, right, bottom, width, height } = document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
+      const across = (y: number) => at(right + 0.02 * width, y) - at(right + 0.09 * width - 2, y);
+      return { upper: across(top + 0.3 * height), lower: across(top + 0.8 * height), bottom: at(left + width / 2, bottom + 0.02 * width) - at(left + width / 2, bottom + 0.09 * width - 2) };
+    });
+  }, shot);
+  for (const drop of [half.upper, half.bottom]) expect(drop).toBeGreaterThan(15);
+  // The sides of the lower layer darken by up to 28 on their own.
+  for (const drop of [table.upper, table.lower, table.bottom]) expect(drop).toBeGreaterThan(32);
+  for (const drop of [flush.upper, flush.lower, flush.bottom, half.lower]) expect(Math.abs(drop)).toBeLessThanOrEqual(1);
+});
+
 test('the shade between two piles runs on down their sides along the slant', async ({ page }) => {
   // Two piles of three, one in front of the other.
   const positions = [[0, 0], [0, 2]].flatMap(([x, y]) => [0, 1, 2].map((z) => [z, x, y] as const));
