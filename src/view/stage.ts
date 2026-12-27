@@ -64,7 +64,7 @@ export interface StageLook {
 export interface Stage {
   /** Transparent: the table is CSS below it. Its upper left corner must lie on a whole device pixel, or the faces blur. */
   readonly canvas: HTMLCanvasElement;
-  /** Size of the canvas and stone width, in css px. Reads devicePixelRatio, so call it when that changes too. */
+  /** Size of the canvas and stone width, in css px. Reads devicePixelRatio, so call it when that changes too. Does nothing if all is as before. */
   resize(width: number, height: number, w: number): void;
   setLook(look: StageLook): void;
   /** Faces of the stones, by index; replaces all stones, and hides them until they get a pose. */
@@ -420,8 +420,11 @@ export function createStage(): Stage {
       const scale = Math.min(devicePixelRatio, MAX_SCALE);
       const h = stoneSize(newW).height;
       // Whole device pixels, so that the art lies on them exactly.
-      width = Math.round(newWidth * scale) / scale;
-      height = Math.round(newHeight * scale) / scale;
+      const wide = Math.round(newWidth * scale) / scale;
+      const high = Math.round(newHeight * scale) / scale;
+      if (wide === width && high === height && newW === w && scale === px.scale) return;
+      width = wide;
+      height = high;
       w = newW;
       px = { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)), scale };
       canvas.style.width = `${width}px`;

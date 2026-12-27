@@ -5,9 +5,9 @@ import { RADIUS, RATIO } from '../stone';
 export const THICK = 0.25;
 /** Width of the rounded edge round face and back, in stone widths. */
 const BEVEL = 0.032;
-/** Steps of a quarter turn of a corner, and of the bevel. */
-const CORNER_STEPS = 6;
-const BEVEL_STEPS = 3;
+/** Steps of a quarter turn of a corner, and of the bevel: with the smooth normals a single one looks round. Without a graphics card, every triangle counts. */
+const CORNER_STEPS = 5;
+const BEVEL_STEPS = 1;
 
 /** What a vertex belongs to: `part` in the shaders. */
 const FACE = 0;

@@ -55,7 +55,7 @@ uniform float shadowBias;
 float lit(vec3 at, float slope) {
   // Only stones far above the board get there.
   if (max(at.x, at.y) > 1.0) return 1.0;
-  float ref = at.z - shadowBias * (1.0 + min(slope * BLUR_BIAS, 4.0));
+  float ref = at.z - shadowBias * (1.0 + min(slope * BLUR_BIAS, 8.0));
   vec2 uv = at.xy * shadowTexels;
   vec2 base = floor(uv + 0.5);
   vec2 st = uv + 0.5 - base;
@@ -64,19 +64,16 @@ float lit(vec3 at, float slope) {
   vec3 vw = vec3(4.0 - 3.0 * st.y, 7.0, 1.0 + 3.0 * st.y);
   vec3 u = vec3((3.0 - 2.0 * st.x) / uw.x - 2.0, (3.0 + st.x) / uw.y, st.x / uw.z + 2.0) / shadowTexels.x;
   vec3 v = vec3((3.0 - 2.0 * st.y) / vw.x - 2.0, (3.0 + st.y) / vw.y, st.y / vw.z + 2.0) / shadowTexels.y;
-  float a = texture(shadowMap, vec3(base + vec2(u.x, v.x), ref));
-  float b = texture(shadowMap, vec3(base + vec2(u.z, v.x), ref));
-  float c = texture(shadowMap, vec3(base + vec2(u.x, v.z), ref));
-  float d = texture(shadowMap, vec3(base + vec2(u.z, v.z), ref));
-  // Most places lie far from any edge of a shadow: there the corners agree, and the rest would too.
-  float corners = a + b + c + d;
-  if (corners == 0.0 || corners == 4.0) return corners * 0.25;
-  float sum = uw.x * vw.x * a + uw.z * vw.x * b + uw.x * vw.z * c + uw.z * vw.z * d;
+  float sum = 0.0;
+  sum += uw.x * vw.x * texture(shadowMap, vec3(base + vec2(u.x, v.x), ref));
   sum += uw.y * vw.x * texture(shadowMap, vec3(base + vec2(u.y, v.x), ref));
+  sum += uw.z * vw.x * texture(shadowMap, vec3(base + vec2(u.z, v.x), ref));
   sum += uw.x * vw.y * texture(shadowMap, vec3(base + vec2(u.x, v.y), ref));
   sum += uw.y * vw.y * texture(shadowMap, vec3(base + vec2(u.y, v.y), ref));
   sum += uw.z * vw.y * texture(shadowMap, vec3(base + vec2(u.z, v.y), ref));
+  sum += uw.x * vw.z * texture(shadowMap, vec3(base + vec2(u.x, v.z), ref));
   sum += uw.y * vw.z * texture(shadowMap, vec3(base + vec2(u.y, v.z), ref));
+  sum += uw.z * vw.z * texture(shadowMap, vec3(base + vec2(u.z, v.z), ref));
   return sum / 144.0;
 }
 /**
