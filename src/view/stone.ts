@@ -187,21 +187,9 @@ function diagonal(o: Lying, s: Lying, w: number): boolean {
   return Math.abs(across(o, s, w) - w) < 0.1 * w && Math.abs(down(o, s, w) - RATIO * w) < 0.1 * w;
 }
 
-/**
- * Whether a stone shades both sides of `s` at its lower right corner, where the two meet diagonally. As in shadesPile, one stone shades all layers of a pile.
- * Not where stones beside both sides hide the corner, and not where the soft shadow of a higher stone falls anyway.
- */
-function shadesCorner(o: Lying, s: Rest, stones: readonly Lying[], w: number): boolean {
-  const highest = s.layer + s.pile + 1;
-  if (o.layer < s.layer || o.layer > highest || !diagonal(o, s, w) || (s.pile === 0 && o.layer === highest)) return false;
-  if (o.layer < highest && stones.some((higher) => higher.layer === o.layer + 1 && diagonal(higher, s, w))) return false;
-  const hidden = (x: number, y: number) =>
-    stones.some((n) => {
-      if (n.layer !== s.layer) return false;
-      const [dx, dy] = [across(n, s, w), down(n, s, w)];
-      return x > dx && x < dx + w && y > dy && y < dy + RATIO * w;
-    });
-  return !(hidden(1.25 * w, RATIO * w * 0.75) && hidden(0.75 * w, (RATIO + 0.25) * w));
+/** Whether a stone one layer above a pile throws its full shadow on the sides at the pile's lower right corner, where the two meet diagonally. It falls on the top stone anyway, and goes on like that below. */
+function shadesCorner(o: Lying, s: Rest, w: number): boolean {
+  return s.pile > 0 && o.layer === s.layer + s.pile + 1 && diagonal(o, s, w);
 }
 
 /** For each stone, the height of the highest pile on top of it: 0 for a stone with nothing on it. */
@@ -315,6 +303,7 @@ function band(w: number, at: number, into: number, wide: number, dark: number, b
  * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
  * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
  * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
+ * A stone that only touches the lower right corner shades both sides from there on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side and its outline (--ring).
  * They lie on the same slant on a lifted stone, as it moves along it. There they are lighter, and shadeOver adds more shades.
  * The other stones reach only half way up its side, so there the shades end (--fade).
@@ -364,6 +353,12 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           } else if (level || next === 1) add(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
+    }
+    // A stone that meets the lower right corner diagonally: the shade starts at that corner and reaches a fifth of a stone along both sides.
+    // Not next to a higher pile, which throws its shadow there. Between two stones beside the sides, the corner has its shade already.
+    const higher = stones.some((o) => o.layer === me.layer + me.pile + 1 && diagonal(o, me, w));
+    if (!higher && near.some((o) => diagonal(o, me, w)) && !(stoneAt(0.75 * w, h + 0.25 * w) && stoneAt(1.25 * w, 0.75 * h))) {
+      add(w - h, 1, 0.2 * w - edgeOf(w), 0.45, true);
     }
   }
   if (shades.length === 0) {
@@ -418,7 +413,7 @@ function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: re
 
 /**
  * Shades a stone beside its neighbours (.shade), where their own shadows do not reach it.
- * A resting stone: its side, in the corners with other piles (see shadesPile), and narrower where a stone meets it diagonally (see shadesCorner). A lifted stone gets lighter shades, as it is only half a layer up:
+ * A resting stone: its side, in the corners with other piles (see shadesPile and shadesCorner). A lifted stone gets lighter shades, as it is only half a layer up:
  * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
  * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it, over the shades of its corners (see crease).
  * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
@@ -435,7 +430,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
   const path = (depth: number) => once(shared, `box ${depth}`, () => pathOf(outline(w, depth), away));
   const [wide, faceClose, close] = [0.35, 0.45, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
   const shades = (o: Rest, layer: number) =>
-    lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w) || shadesCorner(o, me, stones, w);
+    lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w) || shadesCorner(o, me, w);
   // At rest with the outline, but no further: the layer below has its own shade from there on.
   const side = [me.layer, path(lifted ? e : e + 1) + path(0)] as const;
   const drawn: { shadow: string; clip: string }[] = [];
@@ -445,11 +440,6 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
       if (o.stone === me.stone || !shades(o, layer)) continue;
       // The face where it is on the screen, and the base as it lies beside the stone at rest: half a layer up, the stone still touches it.
       const face = `${px(o.left - own.left + away)}px ${px(o.top - own.top)}px`;
-      // A stone one layer above the pile throws its full shadow on the top stone, so it goes on like that below.
-      if (!lifted && o.layer <= me.layer + me.pile && diagonal(o, me, w)) {
-        shadows.push(`${face} ${px(0.05 * w)}px ${px(0.03 * w)}px rgba(0, 0, 0, 0.7)`);
-        continue;
-      }
       const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
       shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${faceClose}`, `${base} 5px 2px ${close}`);
     }
