@@ -110,7 +110,7 @@ void occlude(vec3 world, vec3 n) {
     vec2 to = far * vec2(cos(angle), sin(angle));
     // From a side, look away from the stone itself.
     to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
-    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + 0.04);
+    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + OPEN_BIAS);
     vec3 at = world + way * w;
     sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
   }
@@ -127,7 +127,7 @@ vec3 unblocked(vec2 at, float groove) {
   vec3 found = texture(open, at).rgb;
   // At the edge of a surface, only the points on it count.
   found.rb /= max(found.g, 0.01);
-  float root = found.r * exp(-0.5 * OCCLUSION * groove * found.b);
+  float root = found.r * exp(-0.5 * OCCLUSION * IN_GROOVE * groove * found.b);
   // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
   return pow(vec3(root * root), vec3(0.85, 1.0, 1.4));
 }
