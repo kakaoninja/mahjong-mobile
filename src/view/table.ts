@@ -126,6 +126,8 @@ interface Spot {
 /** Pixel geometry for one deal at the current root size. */
 export interface Geo {
   w: number;
+  /** How far a layer shifts up and left. */
+  shift: number;
   holderLeft: number;
   holderTop: number;
   /** From one holder slot to the next. */
@@ -275,6 +277,7 @@ export function measure(root: HTMLElement, deal: Pick<Deal, 'mode' | 'positions'
     const areaH = padT + H - MARGIN - areaTop;
     return {
       w,
+      shift: size(w).shift,
       holderLeft: snap(padL + W / 2 - (HOLDER_WIDTH / 2) * w),
       holderTop,
       pitch: snap(PITCH * w),
@@ -304,7 +307,7 @@ export function placeSlots(slots: readonly HTMLElement[], g: Geo) {
     const { left, top } = holderPixel(g, i);
     d.style.width = `${g.w}px`;
     d.style.height = `${size(g.w).height}px`;
-    d.style.transform = translate(left + E * g.w, top + E * g.w);
+    d.style.transform = translate(left + g.shift, top + g.shift);
   });
 }
 
@@ -386,8 +389,8 @@ export function createTable(
   /** Where a stone rests: always on whole device pixels. Lifted, it is half a layer higher, up and left. */
   function pixel(g: Geo, sp: Spot, lifted = false): Pixel {
     if (sp.place === 'holder') return holderPixel(g, sp.slot);
-    const z = sp.z + (lifted ? LIFT : 0);
-    return { left: snap(g.boardLeft + (sp.x / 2 - z * K) * g.w), top: snap(g.boardTop + ((sp.y * RATIO) / 2 - z * K) * g.w) };
+    const up = snap((sp.z + (lifted ? LIFT : 0)) * g.shift);
+    return { left: snap(g.boardLeft + (sp.x / 2) * g.w) - up, top: snap(g.boardTop + ((sp.y * RATIO) / 2) * g.w) - up };
   }
 
   /** Where a stone is on the screen right now. */
@@ -487,8 +490,9 @@ export function createTable(
     const horizontal = Math.abs(pos(a)[1] - pos(b)[1]) >= Math.abs(pos(a)[2] - pos(b)[2]);
     const size = horizontal ? 1 : RATIO;
     // Along the clank axis and across it, in stone widths, one layer up. Layers shift both alike, so the gaps are the board's.
-    const along = (s: number) => (horizontal ? pos(s)[1] / 2 - L * K : (pos(s)[2] * RATIO) / 2 - L * K);
-    const across = (s: number) => (horizontal ? (pos(s)[2] * RATIO) / 2 - L * K : pos(s)[1] / 2 - L * K);
+    const risen = (L * g.shift) / g.w;
+    const along = (s: number) => (horizontal ? pos(s)[1] / 2 : (pos(s)[2] * RATIO) / 2) - risen;
+    const across = (s: number) => (horizontal ? (pos(s)[2] * RATIO) / 2 : pos(s)[1] / 2) - risen;
     const place = (m: number, c: number): Pixel =>
       horizontal ? { left: g.boardLeft + m * g.w, top: g.boardTop + c * g.w } : { left: g.boardLeft + c * g.w, top: g.boardTop + m * g.w };
     // The right or lower stone.
@@ -527,7 +531,7 @@ export function createTable(
       const steps: Step[] = [{ ms: 0, ...from }];
       const up = (ms: number, at: Pixel, ease: Ease) => steps.push({ ms, ...at, layer: L, ease });
       if (start > 0) {
-        const lifted = { left: from.left - lift * K * g.w, top: from.top - lift * K * g.w, layer: from.layer + lift };
+        const lifted = { left: from.left - lift * g.shift, top: from.top - lift * g.shift, layer: from.layer + lift };
         steps.push({ ms: LIFT_MS, ...lifted, ease: EASE }, { ms: start, ...lifted });
       }
       up(arrival, place(along(s), across(s)), IN_OUT_EASE);
@@ -576,7 +580,7 @@ export function createTable(
     // The pair clanks one layer above the holder: up and left, as on the board.
     const aboveSlot = (slot: number) => {
       const { left, top } = holderPixel(g, slot);
-      return { left: left - K * g.w, top: top - K * g.w };
+      return { left: left - g.shift, top: top - g.shift };
     };
     const glideMs = new Map<number, number>();
     for (const [s, slot] of slotOf) {

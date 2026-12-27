@@ -40,8 +40,9 @@ vec3 toShadow(vec3 p) {
 const PROJECT = `
 uniform vec2 size; // px
 uniform vec2 depthRange; // px
+uniform float shear; // shift on the screen, per px of height
 vec4 project(vec3 p, float bias) {
-  vec2 s = (p.xy - SHEAR * (p.z - THICK * w)) / size * 2.0 - 1.0;
+  vec2 s = (p.xy - shear * (p.z - THICK * w)) / size * 2.0 - 1.0;
   float depth = clamp((p.z + bias - depthRange.x) / (depthRange.y - depthRange.x), 0.0, 1.0);
   return vec4(s.x, -s.y, 1.0 - 2.0 * depth, 1.0);
 }
@@ -193,7 +194,7 @@ ${TO_SHADOW}${PROJECT}
 out vec3 atShadow;
 out vec3 inSpace;
 void main() {
-  vec3 world = vec3(corner * size + SHEAR * -THICK * w, 0.0);
+  vec3 world = vec3(corner * size + shear * -THICK * w, 0.0);
   gl_Position = project(world, 0.0);
   atShadow = toShadow(world);
   inSpace = world;

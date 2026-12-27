@@ -43,7 +43,7 @@ export interface Pose {
   /** Screen position in css px of the upper left corner of its face, in the canvas. The height is already contained in it. */
   left: number;
   top: number;
-  /** Height of its base above the table, in layers; fractions are fine. Decides depth and where its shadow falls. World position = screen position + K * w * layer. */
+  /** Height of its base above the table, in layers; fractions are fine. Decides depth and where its shadow falls. World position = screen position + shift * layer (see size in stone.ts). */
   layer: number;
   /** Turn round its upright (screen y) axis in radians, like rotateY in CSS: 0 face up, PI back up. Around the centre of width and thickness. */
   turn: number;
@@ -81,8 +81,13 @@ export interface Stage {
  * The light. One direction, from the lower right, and an even fill that is stronger from above and a little from the top right.
  * The strengths are linear light; a lit level face gets exactly 1, so its colours stay as they are.
  */
-/** How far the shadow of a stone falls to the right and down for each layer of height, in stone widths: negative, so to the left and up. There it only shows as far as it is longer than K. */
-const CAST = [-0.18, -0.18] as const;
+/**
+ * Pixels of the shadow map per stone width. The blur of the shadow edges is always 5 of them wide, so fewer make it softer.
+ * A multiple of 6, so that all places of a layer (half a stone, in both directions) are whole pixels apart.
+ */
+const SHADOW_TEXELS = 24;
+/** How far the shadow of a stone falls to the right and down for each layer of height, in stone widths: negative, so to the left and up. There it only shows as far as it is longer than K. Whole pixels of the shadow map, or its edges would fall differently on every layer. */
+const CAST = [-4 / SHADOW_TEXELS, -4 / SHADOW_TEXELS] as const;
 /** What a level face gets in the shadow. */
 const FILL_UP = 0.46;
 /** How much more the fill is where it comes from than on a surface at right angles to that. */
@@ -97,8 +102,6 @@ const RING = '#f2b63c';
 /** css px. */
 const RING_WIDTH = 3;
 
-/** Pixels of the shadow map per stone width. The blur of the shadow edges is always 5 of them wide, so fewer make it softer. */
-const SHADOW_TEXELS = 24;
 /** Level surfaces less than this below what casts the shadow stay lit, in stone widths. */
 const SHADOW_BIAS = 0.03;
 /** How far around a point things take fill light away from it, in stone widths, and how strongly. */
@@ -135,8 +138,7 @@ const defines = {
   THICK: float(THICK),
   RATIO: float(RATIO),
   RADIUS: float(RADIUS),
-  /** Shift on the screen and of the shadow, per px of height. */
-  SHEAR: float(K / THICK),
+  /** Shift of the shadow, per px of height. */
   SLOPE: vec(CAST[0] / THICK, CAST[1] / THICK),
   LIGHT: vec(light.x, light.y, light.z),
   SUN: vec(...sun),
@@ -204,6 +206,7 @@ export function createStage(): Stage {
   const uniforms = {
     w: { value: 1 },
     stretch: { value: 0 },
+    shear: { value: 0 },
     scale: { value: 1 },
     size: { value: new Vector2(1, 1) },
     depthRange: { value: new Vector2(0, 1) },
@@ -272,6 +275,8 @@ export function createStage(): Stage {
   let width = 0;
   let height = 0;
   let w = 1;
+  /** How far a layer shifts on the screen, in css px. */
+  let shift = 0;
   let capacity = 0;
   let poses = new Float32Array(0);
   const next = new Float32Array(FIELDS);
@@ -374,8 +379,8 @@ export function createStage(): Stage {
     const layer = poses[at + 2]!;
     const place = b.place.array;
     const state = b.state.array;
-    place[i * 4] = poses[at]! + (0.5 + K * layer) * w;
-    place[i * 4 + 1] = poses[at + 1]! + (RATIO / 2 + K * layer) * w + uniforms.stretch.value;
+    place[i * 4] = poses[at]! + 0.5 * w + shift * layer;
+    place[i * 4 + 1] = poses[at + 1]! + (RATIO / 2) * w + shift * layer + uniforms.stretch.value;
     place[i * 4 + 2] = layer * THICK * w;
     place[i * 4 + 3] = poses[at + 3]!;
     state[i * 4] = poses[at + 4]!;
@@ -436,7 +441,7 @@ export function createStage(): Stage {
     },
     resize(newWidth, newHeight, newW) {
       const scale = Math.min(devicePixelRatio, MAX_SCALE);
-      const h = stoneSize(newW).height;
+      const { height: h, shift: newShift } = stoneSize(newW);
       // Whole device pixels, so that the art lies on them exactly.
       const wide = Math.round(newWidth * scale) / scale;
       const high = Math.round(newHeight * scale) / scale;
@@ -444,11 +449,13 @@ export function createStage(): Stage {
       width = wide;
       height = high;
       w = newW;
+      shift = newShift;
       px = { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)), scale };
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       uniforms.w.value = w;
       uniforms.stretch.value = (h - RATIO * w) / 2;
+      uniforms.shear.value = shift / (THICK * w);
       uniforms.size.value.set(width, height);
       uniforms.depthRange.value.set(DEPTH_LAYERS[0] * THICK * w, DEPTH_LAYERS[1] * THICK * w);
       uniforms.shadowTop.value = SHADOW_LAYERS * THICK * w;
