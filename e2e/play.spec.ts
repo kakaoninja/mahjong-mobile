@@ -1136,15 +1136,30 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
   expect((await shades()).sort()).toEqual([['2', 2]]);
   const lifted = await corners();
   expect(lifted).toBeGreaterThan(0);
-  // Its neighbours reach only half way up its side, so the shades fade out there.
-  const fade = () => page.locator('.table-host .stone[data-stone="2"] .body').evaluate((el) => getComputedStyle(el, '::before').maskImage);
-  expect(await fade()).toContain('linear-gradient');
   // Down again, it lies under the real shadow.
   await tap(page.locator('.table-host .stone[data-stone="2"]'));
   await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
   expect(await shades()).toEqual([]);
   expect(await corners()).toBe(lifted);
-  expect(await fade()).toBe('none');
+});
+
+test('the corner shade of a selected stone runs along the slant from the face on, as at rest', async ({ page }) => {
+  // Two piles of two, one in front of the other. The top stone of the pile behind is selected.
+  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 1 });
+  await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 0, 2], [1, 0, 2]] } });
+  await expect(liveStones(page)).toHaveCount(4);
+  const { x, y, width, height } = (await page.locator('.table-host .stone[data-stone="1"]').boundingBox())!;
+  // The right side, right beside the face: near its lower end and further up.
+  const red = async (up: number) => {
+    const shot = await page.screenshot({ clip: { x: Math.round(x + 1.015 * width), y: Math.round(y + height - up * width), width: 1, height: 1 } });
+    return page.evaluate(async (shot) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const ctx = new OffscreenCanvas(1, 1).getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0);
+      return ctx.getImageData(0, 0, 1, 1).data[0];
+    }, shot.toString('base64'));
+  };
+  expect((await red(0.4)) - (await red(0.035))).toBeGreaterThan(30);
 });
 
 test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {
