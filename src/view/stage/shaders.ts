@@ -79,35 +79,6 @@ float lit(vec3 at, float slope) {
   return sum / 144.0;
 }
 /**
- * Ambient occlusion: how much of the light from all around arrives at a point of the world. It looks at the stones from straight above
- * (a second shadow map) at places on a spiral around the point: where something stands higher than the line of sight to there, it takes
- * light away. The nearer it is, the more of them it meets, so it gets darker towards an edge. A pile counts as solid down to the table.
- */
-uniform highp sampler2DShadow heights;
-uniform vec2 heightSize; // px
-uniform float shadowTop; // px
-uniform float occlusion; // 0: none
-vec3 unblocked(vec3 world, vec3 n, float w) {
-  if (occlusion == 0.0) return vec3(1.0);
-  // Every pixel looks at slightly other places, or the few of them would draw steps (interleaved gradient noise, Jorge Jimenez).
-  float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float sum = 0.0;
-  for (int i = 0; i < 32; i++) {
-    // Closer together near the point, or a wide reach would lose the dark line where things touch.
-    float part = (float(i) + shift) / 32.0;
-    float far = 0.045 + REACH * part * part;
-    float angle = 2.39996 * (float(i) + shift);
-    vec2 to = far * vec2(cos(angle), sin(angle));
-    // From a side, look away from the stone itself.
-    to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
-    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + 0.04);
-    vec3 at = world + way * w;
-    sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
-  }
-  // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
-  return exp(-occlusion * sum / 16.0 * vec3(0.85, 1.0, 1.4));
-}
-/**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
  * Light adds up linearly; the root turns the sum into a factor for sRGB, whose gamma is about 2, so no colour needs to be converted.
  */
@@ -116,16 +87,84 @@ vec3 shade(vec3 fill, float sun) {
 }
 `;
 
+/**
+ * Ambient occlusion: how much of the light from all around arrives at a point of the world. It looks at the stones from straight above
+ * (a second shadow map) at places on a spiral around the point: where something stands higher than the line of sight to there, it takes
+ * light away. The nearer it is, the more of them it meets, so it gets darker towards an edge. A pile counts as solid down to the table.
+ * That is far too much work for every pixel of the screen, but it changes slowly along a surface. So it is worked out for few points
+ * only: every stone has a tile of them in one picture, and the table has a picture of its own.
+ */
+const OCCLUDE = `
+uniform highp sampler2DShadow heights;
+uniform vec2 heightSize; // px
+uniform float shadowTop; // px
+uniform float w;
+out vec4 result; // the root of what arrives, as dark tones need the finer steps; and 1, as nothing is drawn beside the surface
+void occlude(vec3 world, vec3 n) {
+  float sum = 0.0;
+  for (int i = 0; i < SAMPLES; i++) {
+    // Closer together near the point, or a wide reach would lose the dark line where things touch.
+    float part = (float(i) + 0.5) / float(SAMPLES);
+    float far = 0.045 + REACH * part * part;
+    float angle = 2.39996 * (float(i) + 0.5);
+    vec2 to = far * vec2(cos(angle), sin(angle));
+    // From a side, look away from the stone itself.
+    to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
+    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + 0.04);
+    vec3 at = world + way * w;
+    sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
+  }
+  result = vec4(exp(-OCCLUSION * sum / float(SAMPLES)), 1.0, 0.0, 1.0);
+}
+`;
+
+/** Looks up what OCCLUDE has worked out. */
+const OPEN = `
+#ifdef OCCLUDED
+uniform sampler2D open;
+vec3 unblocked(vec2 at) {
+  vec2 found = texture(open, at).rg;
+  // At the edge of a surface, only the points on it count.
+  float root = found.r / max(found.g, 0.01);
+  // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
+  return pow(vec3(root * root), vec3(0.85, 1.0, 1.4));
+}
+#else
+vec3 unblocked(vec2 at) {
+  return vec3(1.0);
+}
+#endif
+`;
+
+/** Where a point of a stone lies in the picture of all tiles, 0 to 1 each. */
+const TO_TILE = `
+in float tile;
+uniform ivec2 tiles; // columns, rows
+/** How far below the upper face, in stone widths. A stone that shows its back is unfolded from there. */
+float below() {
+  return 0.5 * THICK - (cos(place.w) < 0.0 ? -position.z : position.z);
+}
+vec2 toTile() {
+  // The rim and the sides are folded out around the face.
+  vec2 middle = vec2(0.5, 0.5 * RATIO) - RADIUS;
+  vec2 from = position.xy + normalize(position.xy - clamp(position.xy, -middle, middle)) * below();
+  vec2 at = (from + 0.5 * TILE) / TILE;
+  // Whole numbers, as for the cell of the face.
+  int i = int(tile);
+  return (vec2(i % tiles.x, i / tiles.x) + at) / vec2(tiles);
+}
+`;
+
 const PRECISION = 'precision highp float;\n';
 
-export const stoneVertex = `${PRECISION}${PLACE}${TO_SHADOW}${PROJECT}
+export const stoneVertex = `${PRECISION}${PLACE}${TO_SHADOW}${PROJECT}${TO_TILE}
 uniform ivec2 grid; // columns, rows
 out vec2 onFace; // px from the middle, as it shows on the screen: the round rim lies lower, so it shows further right and down
 out vec2 uv;
 out vec3 facing;
 out vec3 level; // where the whole face, back or side looks, without its round rim
 out vec3 atShadow;
-out vec3 inSpace;
+out vec2 onTile;
 flat out float kind;
 flat out float opacity;
 flat out float selected;
@@ -134,7 +173,7 @@ void main() {
   vec3 world = inWorld(p);
   gl_Position = project(world, state.y);
   atShadow = toShadow(world);
-  inSpace = world;
+  onTile = toTile();
   facing = turned(normal);
   level = part == 2.0 ? facing : turned(vec3(0.0, 0.0, part == 0.0 ? 1.0 : -1.0));
   onFace = p.xy - shear * (abs(p.z) - (0.5 * THICK - BEVEL) * w) * vec2(part == 1.0 ? -1.0 : 1.0, 1.0);
@@ -149,7 +188,7 @@ void main() {
 }
 `;
 
-export const stoneFragment = `${PRECISION}${LIT}
+export const stoneFragment = `${PRECISION}${LIT}${OPEN}
 uniform sampler2D faces;
 uniform sampler2D back;
 uniform float w;
@@ -160,7 +199,7 @@ in vec2 uv;
 in vec3 facing;
 in vec3 level;
 in vec3 atShadow;
-in vec3 inSpace;
+in vec2 onTile;
 flat in float kind;
 flat in float opacity;
 flat in float selected;
@@ -178,7 +217,7 @@ void main() {
       colour = mix(colour, RING, clamp((RING_WIDTH - inside) * scale + 0.5, 0.0, 1.0));
     }
   }
-  vec3 open = unblocked(inSpace, n, w);
+  vec3 open = unblocked(onTile);
   vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * open;
   float sun = max(dot(n, LIGHT), 0.0);
   if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
@@ -190,25 +229,25 @@ void main() {
 export const tableVertex = `${PRECISION}
 in vec2 corner;
 uniform float w;
+uniform vec2 heightSize; // px
 ${TO_SHADOW}${PROJECT}
 out vec3 atShadow;
-out vec3 inSpace;
+out vec2 onMap;
 void main() {
   vec3 world = vec3(corner * size + shear * -THICK * w, 0.0);
   gl_Position = project(world, 0.0);
   atShadow = toShadow(world);
-  inSpace = world;
+  onMap = world.xy / heightSize;
 }
 `;
 
-export const tableFragment = `${PRECISION}${LIT}
-uniform float w;
+export const tableFragment = `${PRECISION}${LIT}${OPEN}
 in vec3 atShadow;
-in vec3 inSpace;
+in vec2 onMap;
 out vec4 result;
 void main() {
   float light = lit(atShadow, 0.0);
-  vec3 open = unblocked(inSpace, vec3(0.0, 0.0, 1.0), w);
+  vec3 open = unblocked(onMap);
   if (min(light, open.g) > 0.999) discard;
   result = vec4(0.0, 0.0, 0.0, 1.0 - shade((FILL + FILL_SLOPE * FILL_AXIS.z) * open, LIGHT.z * light).g);
 }
@@ -244,5 +283,50 @@ void main() {
   vec3 world = inWorld(onStone());
   gl_Position = vec4(world.xy / heightSize * 2.0 - 1.0, clamp(1.0 - world.z / shadowTop, 0.0, 1.0) * 2.0 - 1.0, 1.0);
   opacity = state.x;
+}
+`;
+
+/** The occlusion of the stones, each unfolded on its tile. */
+export const stoneOpenVertex = `${PRECISION}${PLACE}${TO_TILE}
+out vec3 inSpace;
+out vec3 facing;
+out vec3 unturned;
+out float depth;
+void main() {
+  inSpace = inWorld(onStone());
+  facing = turned(normal);
+  unturned = normal;
+  depth = below();
+  gl_Position = vec4(toTile() * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+export const stoneOpenFragment = `${PRECISION}${OCCLUDE}
+in vec3 inSpace;
+in vec3 facing;
+in vec3 unturned;
+in float depth;
+void main() {
+  // The lower face would cover the upper one.
+  if (depth > 0.5 * THICK && dot(unturned.xy, unturned.xy) < 1e-6) discard;
+  occlude(inSpace, normalize(facing));
+}
+`;
+
+/** The occlusion of the table, seen from straight above like the heights. */
+export const tableOpenVertex = `${PRECISION}
+in vec2 corner;
+uniform vec2 heightSize; // px
+out vec3 inSpace;
+void main() {
+  inSpace = vec3(corner * heightSize, 0.0);
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+export const tableOpenFragment = `${PRECISION}${OCCLUDE}
+in vec3 inSpace;
+void main() {
+  occlude(inSpace, vec3(0.0, 0.0, 1.0));
 }
 `;

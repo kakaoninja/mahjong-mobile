@@ -16,9 +16,11 @@ import {
   LinearFilter,
   LinearMipmapNearestFilter,
   Mesh,
+  NoBlending,
   OneFactor,
   OneMinusSrcAlphaFactor,
   RawShaderMaterial,
+  RGFormat,
   RedFormat,
   Scene,
   Texture,
@@ -34,7 +36,19 @@ import type { StoneSet } from '../game/types';
 import { K, RADIUS, RATIO, size as stoneSize } from './stone';
 import { blankFaces, drawBack, drawFaces, type Faces, type Pixels } from './stage/art';
 import { BEVEL, THICK, stoneGeometry } from './stage/geometry';
-import { heightVertex, shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
+import {
+  heightVertex,
+  shadowFragment,
+  shadowVertex,
+  stoneFragment,
+  stoneOpenFragment,
+  stoneOpenVertex,
+  stoneVertex,
+  tableFragment,
+  tableOpenFragment,
+  tableOpenVertex,
+  tableVertex,
+} from './stage/shaders';
 
 export { THICK };
 
@@ -111,6 +125,11 @@ const OCCLUSION = 3;
 const IN_SUN = 0.6;
 /** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
 const HEIGHT_TEXELS = 8;
+/** Points per stone width that the occlusion is worked out for, and how many places each of them looks at. */
+const OPEN_TEXELS = 24;
+const OPEN_SAMPLES = 48;
+/** Texels of the tile of a stone: its face with the rim and the sides folded out around it, and one left free on each side. */
+const TILE = [1, RATIO].map((side) => Math.ceil((side + 2 * THICK) * OPEN_TEXELS) + 2) as [number, number];
 /** Heights up to which shadows and depths differ, in layers. */
 const SHADOW_LAYERS = 64;
 const DEPTH_LAYERS = [-4, 1000] as const;
@@ -150,6 +169,9 @@ const defines = {
   REACH: float(REACH),
   IN_SUN: float(IN_SUN),
   HEIGHT_TEXELS: float(HEIGHT_TEXELS),
+  OCCLUSION: float(OCCLUSION),
+  SAMPLES: OPEN_SAMPLES,
+  TILE: vec(TILE[0] / OPEN_TEXELS, TILE[1] / OPEN_TEXELS),
   SIDE: rgb(SIDE),
   SELECTED_SIDE: rgb(SELECTED_SIDE, atRight),
   /** Half the width of the blur, as a share of the bias. */
@@ -167,6 +189,9 @@ interface Batch {
   readonly meshes: readonly Mesh[];
   place: InstancedBufferAttribute;
   state: InstancedBufferAttribute;
+  /** The first stone of the batch has tile `first`, the next ones follow by `step`. */
+  readonly first: (count: number) => number;
+  readonly step: 1 | -1;
 }
 
 function perStone(count: number): InstancedBufferAttribute {
@@ -204,6 +229,11 @@ export function createStage(): Stage {
   // Firefox does not refuse, but it names the software that draws.
   const occluded = fast !== null && !/llvmpipe|softpipe/i.test(String(fast.getParameter(fast.RENDERER)));
 
+  /** How much of the light from all around arrives on the stones and on the table. */
+  const openMap = () => new WebGLRenderTarget(1, 1, { format: RGFormat, depthBuffer: false });
+  const stoneOpen = openMap();
+  const tableOpen = openMap();
+
   let faces: Faces = blankFaces();
   const uniforms = {
     w: { value: 1 },
@@ -218,15 +248,14 @@ export function createStage(): Stage {
     shadowTexels: { value: new Vector2(1, 1) },
     shadowBias: { value: SHADOW_BIAS / (THICK * SHADOW_LAYERS) },
     shadowMap: { value: shadowMap.depthTexture! } as IUniform<Texture>,
-    // Without occlusion nothing is ever drawn into the map of heights, and with an empty one the browser draws no stones.
-    heights: { value: (occluded ? heightMap : shadowMap).depthTexture! } as IUniform<Texture>,
+    heights: { value: heightMap.depthTexture! } as IUniform<Texture>,
     heightSize: { value: new Vector2(1, 1) },
-    occlusion: { value: occluded ? OCCLUSION : 0 },
+    tiles: { value: new Vector2(1, 1) },
     faces: { value: textureOf(faces.canvas) },
     back: { value: textureOf(faces.canvas) },
     grid: { value: new Vector2(1, 1) },
   };
-  const program = { glslVersion: GLSL3, uniforms, defines };
+  const program = { glslVersion: GLSL3, uniforms, defines: occluded ? { ...defines, OCCLUDED: '' } : defines };
   // The canvas is premultiplied, and so is what the shaders return.
   const blended = {
     transparent: true,
@@ -234,18 +263,25 @@ export function createStage(): Stage {
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
   } as const;
-  const solidStone = new RawShaderMaterial({ ...program, vertexShader: stoneVertex, fragmentShader: stoneFragment });
+  const onStones = { ...program, uniforms: { ...uniforms, open: { value: stoneOpen.texture } } };
+  const onTable = { ...program, uniforms: { ...uniforms, open: { value: tableOpen.texture } } };
+  const solidStone = new RawShaderMaterial({ ...onStones, vertexShader: stoneVertex, fragmentShader: stoneFragment });
   // A stone is convex, so without its back faces nothing of its inside shows.
-  const fadingStone = new RawShaderMaterial({ ...program, ...blended, vertexShader: stoneVertex, fragmentShader: stoneFragment });
-  const table = new RawShaderMaterial({ ...program, ...blended, depthWrite: false, side: DoubleSide, vertexShader: tableVertex, fragmentShader: tableFragment });
+  const fadingStone = new RawShaderMaterial({ ...onStones, ...blended, vertexShader: stoneVertex, fragmentShader: stoneFragment });
+  const table = new RawShaderMaterial({ ...onTable, ...blended, depthWrite: false, side: DoubleSide, vertexShader: tableVertex, fragmentShader: tableFragment });
   // y runs down in the world but up in the map, so what the light sees of a stone counts as its back faces.
   const shadow = new RawShaderMaterial({ ...program, side: BackSide, vertexShader: shadowVertex, fragmentShader: shadowFragment });
   const fromAbove = new RawShaderMaterial({ ...program, side: BackSide, vertexShader: heightVertex, fragmentShader: shadowFragment });
+  const flat = { ...program, blending: NoBlending, depthTest: false, depthWrite: false, side: DoubleSide } as const;
+  const openStone = new RawShaderMaterial({ ...flat, vertexShader: stoneOpenVertex, fragmentShader: stoneOpenFragment });
+  const openTable = new RawShaderMaterial({ ...flat, vertexShader: tableOpenVertex, fragmentShader: tableOpenFragment });
 
   const camera = new Camera();
   const scene = new Scene();
   const shadowScene = new Scene();
   const heightScene = new Scene();
+  const stoneOpenScene = new Scene();
+  const tableOpenScene = new Scene();
   const shape = stoneGeometry();
 
   function add<T extends BufferGeometry>(to: Scene, geometry: T, material: RawShaderMaterial, order: number): Mesh {
@@ -255,19 +291,26 @@ export function createStage(): Stage {
     to.add(mesh);
     return mesh;
   }
-  function batch(material: RawShaderMaterial, order: number): Batch {
+  function batch(material: RawShaderMaterial, order: number, first: Batch['first'], step: Batch['step']): Batch {
     const geometry = new InstancedBufferGeometry();
     geometry.index = shape.index;
     for (const name in shape.attributes) geometry.setAttribute(name, shape.attributes[name]!);
-    const meshes = [add(scene, geometry, material, order), add(shadowScene, geometry, shadow, order), add(heightScene, geometry, fromAbove, order)];
-    return { geometry, meshes, place: perStone(0), state: perStone(0) };
+    const meshes = [
+      add(scene, geometry, material, order),
+      add(shadowScene, geometry, shadow, order),
+      add(heightScene, geometry, fromAbove, order),
+      add(stoneOpenScene, geometry, openStone, order),
+    ];
+    return { geometry, meshes, place: perStone(0), state: perStone(0), first, step };
   }
-  const solid = batch(solidStone, 0);
+  // Solid stones take the tiles from the first on, fading ones from the last back.
+  const solid = batch(solidStone, 0, () => 0, 1);
   const ground = new BufferGeometry();
   ground.setAttribute('corner', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
   ground.setIndex([0, 2, 1, 1, 2, 3]);
   add(scene, ground, table, 1);
-  const fading = batch(fadingStone, 2);
+  add(tableOpenScene, ground, openTable, 0);
+  const fading = batch(fadingStone, 2, (count) => count - 1, -1);
 
   let stones: readonly number[] = [];
   let stoneSet: StoneSet = 'traditional';
@@ -407,8 +450,17 @@ export function createStage(): Stage {
         renderer.setRenderTarget(heightMap);
         renderer.render(heightScene, camera);
       }
-      renderer.setRenderTarget(null);
     }
+    if (occluded) {
+      // Also when only the order of the stones has changed, as their tiles follow it.
+      renderer.setRenderTarget(stoneOpen);
+      renderer.render(stoneOpenScene, camera);
+      if (shadows) {
+        renderer.setRenderTarget(tableOpen);
+        renderer.render(tableOpenScene, camera);
+      }
+    }
+    renderer.setRenderTarget(null);
     renderer.render(scene, camera);
     picture = shadows = false;
   }
@@ -428,13 +480,19 @@ export function createStage(): Stage {
       b.geometry.dispose();
       b.geometry.setAttribute('place', (b.place = perStone(capacity)));
       b.geometry.setAttribute('state', (b.state = perStone(capacity)));
+      const tile = Float32Array.from({ length: capacity }, (_, i) => b.first(capacity) + b.step * i);
+      b.geometry.setAttribute('tile', new InstancedBufferAttribute(tile, 1));
     }
+    const columns = Math.ceil(Math.sqrt(capacity));
+    const rows = Math.ceil(capacity / columns);
+    uniforms.tiles.value.set(columns, rows);
+    stoneOpen.setSize(columns * TILE[0], rows * TILE[1]);
   }
   reserve(1);
   // Compiling takes a while, but in the background: begin before the first picture is wanted.
   renderer.compile(scene, camera);
   renderer.compile(shadowScene, camera);
-  if (occluded) renderer.compile(heightScene, camera);
+  if (occluded) for (const s of [heightScene, stoneOpenScene, tableOpenScene]) renderer.compile(s, camera);
 
   return {
     canvas,
@@ -471,6 +529,7 @@ export function createStage(): Stage {
       // Seen from straight above, what lies higher is further right and down than on the screen.
       const [hw, hh] = [width, height].map((v) => Math.ceil((v / w + K * HIGHEST) * HEIGHT_TEXELS)) as [number, number];
       heightMap.setSize(hw, hh);
+      tableOpen.setSize((hw * OPEN_TEXELS) / HEIGHT_TEXELS, (hh * OPEN_TEXELS) / HEIGHT_TEXELS);
       uniforms.heightSize.value.set(hw, hh).multiplyScalar(w / HEIGHT_TEXELS);
       shadows = true;
       fit();
@@ -522,10 +581,9 @@ export function createStage(): Stage {
       revive();
       for (const u of [uniforms.faces, uniforms.back]) u.value.dispose();
       for (const b of [solid, fading]) b.geometry.dispose();
-      for (const m of [solidStone, fadingStone, table, shadow, fromAbove]) m.dispose();
+      for (const m of [solidStone, fadingStone, table, shadow, fromAbove, openStone, openTable]) m.dispose();
       ground.dispose();
-      shadowMap.dispose();
-      heightMap.dispose();
+      for (const map of [shadowMap, heightMap, stoneOpen, tableOpen]) map.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
