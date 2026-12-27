@@ -100,17 +100,32 @@
   box-shadow: 0 0 14px calc(3px - var(--dot, 1px)) rgba(0, 0, 0, 0.1);
 }
 
-/* Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it, but not on the neighbours in its own layer (--cut). */
-.shadow.lifted .cast::after {
+/*
+ * Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it.
+ * While it is selected, that is an element of its own on the stone below (.strip): it stays until a deselected stone has come down over it.
+ * A stone that is dragged or removed takes it along as a part of its shadow, but not on the neighbours in its own layer (--cut).
+ */
+.strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.shadow.lifted:not(.laid) .cast::after {
   content: '';
   position: absolute;
   inset: 0;
+  clip-path: var(--cut, none);
+}
+
+.strip,
+.shadow.lifted:not(.laid) .cast::after {
   border-radius: var(--radius);
   /* The gradient, over an even 25% that covers the whole strip: its light end is not white. Together they are 70% at the darkest. */
   box-shadow:
     calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.25) 0 rgba(0, 0, 0, 0.6),
     calc(var(--edge, 3px) * 1.5 + 1px) calc(var(--edge, 3px) * 1.5 + 1px) 4px 2px rgba(0, 0, 0, 0.25);
-  clip-path: var(--cut, none);
 }
 
 /* The tight shadow, lighter at the edges of the face than round the side, and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
@@ -130,6 +145,11 @@
 .tight::after {
   clip-path: var(--cut, none);
   box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 var(--rim, 22%), var(--side));
+}
+
+/* The strip shadow lies under this outline, but the outline is as dark as if it lay over it. Otherwise it would be a light line between the side and the strip. */
+.shadow.laid .tight::after {
+  --rim: 73%;
 }
 
 .body {

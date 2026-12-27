@@ -4,7 +4,7 @@ import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
 import { createPictures } from './pictures';
-import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, layer, shadeSides, size, snap, style, translate, uncut } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, footprint, layer, shadeSides, size, snap, style, translate, uncut } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. With `flying`, flyIn() follows, which then draws the shades. */
@@ -156,6 +156,13 @@ interface Step extends Pixel {
 
 const stepAt = (ms: number, px: Pixel, easing = EASE): Step => ({ ms, left: px.left, top: px.top, easing });
 
+/** Classic: the dark shadow of the selected stone on the stone under it. It lies there on its own, so that it can stay until a deselected stone has come down over it. */
+interface Strip {
+  el: HTMLElement;
+  /** How the stone comes down, once it is deselected. */
+  landing: Animation | null;
+}
+
 interface Peek {
   stone: number;
   piece: Piece;
@@ -230,6 +237,15 @@ const WALLS = [0, 90, 180, 270].flatMap((angle) => {
   ];
 });
 
+/** The angles of a turn, from lying to lying. */
+const ANGLES = Array.from({ length: 19 }, (_, i) => (i * Math.PI) / 18);
+
+/** While a stone turns, its shadow is as wide as the stone. It stays after the turn: its end values are its usual ones, so it needs no fill. */
+function turnShadow(el: Element, delay: number) {
+  const widths = ANGLES.map((a) => ({ transform: `scaleX(${Math.abs(Math.cos(a)) + THICK * Math.sin(a)})` }));
+  el.animate(widths, { duration: FLIP_MS, easing: FLIP_EASE, delay, fill: 'backwards' });
+}
+
 /**
  * Turns a stone over in place, around the upright axis through its centre: the middle of its width and of its thickness.
  * For that time a 3D stone takes the place of the flat one. It is seen as the resting stone is: what lies deeper is shifted right and down.
@@ -271,19 +287,12 @@ function flip(p: Piece, delay = 0) {
   // Both ends are held: before a delay the starting side shows, and the final side stays until the solid is removed.
   const timing: KeyframeAnimationOptions = { duration: FLIP_MS, easing: FLIP_EASE, delay, fill: 'both' };
   turn.animate([{ transform: `rotateY(${end - 180}deg)` }, { transform: `rotateY(${end}deg)` }], timing).onfinish = () => solid.remove();
-  const angles = Array.from({ length: 19 }, (_, i) => (i * Math.PI) / 18);
   // Lying, the stone shows its usual edge.
-  const views = angles.map((a) => ({ transform: seen(E / THICK + (TURN_SHIFT - E / THICK) * Math.sin(a)) }));
+  const views = ANGLES.map((a) => ({ transform: seen(E / THICK + (TURN_SHIFT - E / THICK) * Math.sin(a)) }));
   solid.animate(views, timing);
-  // The shadow is as wide as the turning stone.
-  const widths = angles.map((a) => {
-    return { transform: `scaleX(${Math.abs(Math.cos(a)) + THICK * Math.sin(a)})` };
-  });
-  // The shadow stays after the turn: its end values are its usual ones, so it needs no fill.
-  const shadowTiming: KeyframeAnimationOptions = { ...timing, fill: 'backwards' };
-  p.shadow.firstElementChild!.animate(widths, shadowTiming);
+  turnShadow(p.shadow.firstElementChild!, delay);
   // The outline belongs to a lying stone: beside a turning one it would stick out.
-  p.shadow.querySelector('.tight')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], shadowTiming);
+  p.shadow.querySelector('.tight')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0, offset: 0.9 }, { opacity: 1 }], { ...timing, fill: 'backwards' });
 }
 
 export function createSlots(root: HTMLElement): HTMLElement[] {
@@ -373,6 +382,7 @@ export function createTable(
   const slots = createSlots(root);
   const els = new Map<number, Piece>();
   const fading = new Set<Piece>();
+  const strips = new Map<number, Strip>();
   let shown: GameState | null = null;
   /** The measures of the last update, and the diagonal of the table then. */
   let geo: Geo | undefined;
@@ -439,10 +449,65 @@ export function createTable(
     p.shadow.style.setProperty('--cut', clip);
   }
 
+  /** Lays the strip shadow of a selected stone on the stone under it: over the faces of the layer below, under all stones of its own layer. */
+  function layStrip(p: Piece, g: Geo, stone: number, sp: Spot) {
+    let strip = strips.get(stone);
+    if (!strip) {
+      strip = { el: document.createElement('div'), landing: null };
+      strip.el.className = 'strip';
+      strips.set(stone, strip);
+      // Under the stone's own shadow, whose outline hides the end of the strip once the stone lies again.
+      p.shadow.before(strip.el);
+    }
+    // Selected again before it has landed: the strip stays.
+    strip.landing = null;
+    const { left, top } = pixel(g, sp, true);
+    // Not placed by its transform: turnShadow animates that.
+    Object.assign(strip.el.style, { width: `${g.w}px`, height: `${size(g.w).height}px`, translate: `${left}px ${top}px`, zIndex: String(shadowOf(sp)), clipPath: '' });
+    p.shadow.classList.add('laid');
+  }
+
+  /** Takes the strip shadow away. A stone that is still lifted then carries its own again. */
+  function dropStrip(stone: number) {
+    const strip = strips.get(stone);
+    if (!strip) return;
+    strips.delete(stone);
+    strip.landing = null;
+    strip.el.remove();
+    els.get(stone)?.shadow.classList.remove('laid');
+  }
+
+  /** Takes the strip shadow of a deselected stone away once the stone has come down, or at once if it does not move. */
+  function dropStripLater(p: Piece, stone: number) {
+    const strip = strips.get(stone);
+    if (!strip) return;
+    const landing = p.el.getAnimations().find((a) => a instanceof CSSTransition);
+    if (!landing) {
+      dropStrip(stone);
+      return;
+    }
+    if (strip.landing === landing) return;
+    strip.landing = landing;
+    const end = () => {
+      if (strip.landing === landing) dropStrip(stone);
+    };
+    landing.addEventListener('finish', end);
+    // For example when the table is hidden.
+    landing.addEventListener('cancel', end);
+  }
+
   /** Puts a stone that is not raised into its place in the drawing order, and shades it there. */
   function settle(p: Piece, state: GameState, g: Geo, stone: number, sp: Spot) {
     order(p, state, g, stone, sp);
     const lifted = selectedOf(state) === stone;
+    const strip = strips.get(stone);
+    if (lifted) layStrip(p, g, stone, sp);
+    else if (strip) {
+      // What reaches beyond the lying stone goes at once, like its other shadows. The stone comes down over the rest.
+      const [up, rest] = [pixel(g, sp, true), pixel(g, sp)];
+      strip.el.style.clipPath = footprint(g.w, rest.left - up.left, rest.top - up.top);
+      p.shadow.classList.remove('laid');
+    }
     // A stone in the holder has z 0, so nothing is cut out of its shadow.
     shadeSides(p, { stone, ...pixel(g, sp, lifted), layer: sp.z + (lifted ? 1 : 0) }, resting, g.w);
   }
@@ -526,6 +591,7 @@ export function createTable(
     const { left, top } = pixel(g, sp, selectedOf(state) === stone);
     peek = { stone, piece, left, top };
     returning.get(stone)?.();
+    dropStrip(stone);
     style(piece, { transition: 'none' });
     layer(piece, PEEK_Z, PEEK_Z - 1);
     uncut(piece);
@@ -723,6 +789,7 @@ export function createTable(
       let p = els.get(s);
       if (!sp) {
         if (!p) return;
+        dropStrip(s);
         els.delete(s);
         // A paired stone that is still upside-down was flipped by the move.
         const turns = p.el.dataset.side === 'back';
@@ -773,7 +840,8 @@ export function createTable(
       // Classic: a selected stone is lifted. It lifts before it flips, and an upside-down one comes down only after it has turned back.
       const lifted = sel === s;
       const lifting = lifted !== (wasSel === s);
-      if (turned && animated) flip(p, lifted && lifting ? LIFT_MS : 0);
+      const flipDelay = lifted && lifting ? LIFT_MS : 0;
+      if (turned && animated) flip(p, flipDelay);
       if (classic && animated) moveMs = Math.max(moveMs, turned ? FLIP_MS + LIFT_MS : lifting ? LIFT_MS : 0);
       if (raised(s)) return;
       if (shaded) settle(p, next, g, s, sp);
@@ -781,6 +849,8 @@ export function createTable(
         order(p, next, g, s, sp);
         darken(p, highest - sp.z);
       }
+      const strip = strips.get(s);
+      if (strip && turned && animated) turnShadow(strip.el, flipDelay);
       if (lifted) p.el.dataset.selected = '';
       else delete p.el.dataset.selected;
       const { left, top } = pixel(g, sp, lifted);
@@ -804,6 +874,7 @@ export function createTable(
         transition: animated && !fresh ? `transform ${timing}` : 'none',
         transform: translate(left, top),
       });
+      if (!lifted) dropStripLater(p, s);
     });
     return moveMs;
   }
@@ -871,6 +942,7 @@ export function createTable(
 
   return {
     show(state, flying = false) {
+      for (const s of strips.keys()) dropStrip(s);
       for (const p of els.values()) drop(p);
       els.clear();
       for (const p of fading) drop(p);
@@ -890,6 +962,7 @@ export function createTable(
     fall() {
       const state = shown;
       if (!state) return 0;
+      for (const s of strips.keys()) dropStrip(s);
       const wait = Math.max(0, settled - performance.now());
       let end = wait;
       fallOrder(state).forEach((s, i) => {

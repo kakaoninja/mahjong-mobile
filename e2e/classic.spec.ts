@@ -65,6 +65,19 @@ test.describe('selection', () => {
     expect((await readGame(page))?.selected).toBe(2);
   });
 
+  test('the strip shadow under a selected stone stays until the deselected stone has landed', async ({ page }) => {
+    await open(page, classic({ faces: [0, 1, 0, 1], spread: true, selected: 0 }));
+    const strip = page.locator('.table-host .strip');
+    await expect(strip).toHaveCount(1);
+    // Stops the stone as it starts to come down.
+    await page.evaluate(() => addEventListener('pointerup', () => document.getAnimations().forEach((a) => a.pause()), { once: true }));
+    await tap(stone(page, 0));
+    await notSelected(page, 0);
+    await expect(strip).toHaveCount(1);
+    await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
+    await expect(strip).toHaveCount(0);
+  });
+
   test('an upside-down stone flips and is selected; tapping outside turns it back', async ({ page }) => {
     await open(page, classic({ faces: [0, 1, 2], upsideDown: [0], spread: true }));
     await tap(stone(page, 0));
