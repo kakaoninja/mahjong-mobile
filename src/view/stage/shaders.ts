@@ -122,18 +122,17 @@ void occlude(vec3 world, vec3 n) {
 const OPEN = `
 #ifdef OCCLUDED
 uniform sampler2D open;
-/** groove: the share that a stone on top takes away. */
-vec3 unblocked(vec2 at, float groove) {
+/** And in w: whether a stone lies on top. */
+vec4 unblocked(vec2 at) {
   vec3 found = texture(open, at).rgb;
   // At the edge of a surface, only the points on it count.
   found.rb /= max(found.g, 0.01);
-  float root = found.r * exp(-0.5 * OCCLUSION * IN_GROOVE * groove * found.b);
   // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
-  return pow(vec3(root * root), vec3(0.85, 1.0, 1.4));
+  return vec4(pow(vec3(found.r * found.r), vec3(0.85, 1.0, 1.4)), found.b);
 }
 #else
-vec3 unblocked(vec2 at, float groove) {
-  return vec3(1.0);
+vec4 unblocked(vec2 at) {
+  return vec4(1.0, 1.0, 1.0, 0.0);
 }
 #endif
 `;
@@ -154,8 +153,9 @@ float groove(vec3 n) {
   float c = sqrt(max(1.0 - s * s, 0.0));
   // The first way out past the rim above.
   vec2 free = vec2(to.x * c + to.y * s, to.y * c - to.x * s) / far;
-  // Under a stone, no more than this share ever shows.
-  return min(0.5 - 0.5 * dot(free, vec2(-n.z, across)), 0.4);
+  float share = 0.5 - 0.5 * dot(free, vec2(-n.z, across));
+  // Under a stone, no more than 0.4 ever shows. Where more does, the rim lies beside the stone on top and is open.
+  return share * (1.0 - smoothstep(0.4, 0.6, share));
 }
 `;
 
@@ -240,11 +240,12 @@ void main() {
       colour = mix(colour, RING, clamp((RING_WIDTH - inside) * scale + 0.5, 0.0, 1.0));
     }
   }
-  vec3 open = unblocked(onTile, groove(n));
-  vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * open;
+  vec4 open = unblocked(onTile);
+  vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * open.rgb;
+  float inGroove = exp(-OCCLUSION * IN_GROOVE * groove(n) * open.w);
   float sun = max(dot(n, LIGHT), 0.0);
   if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
-  result = vec4(colour * shade(fill, sun * mix(1.0, open.g, IN_SUN)), 1.0) * opacity;
+  result = vec4(colour * shade(fill * inGroove, sun * inGroove * mix(1.0, open.g, IN_SUN)), 1.0) * opacity;
 }
 `;
 
@@ -270,7 +271,7 @@ in vec2 onMap;
 out vec4 result;
 void main() {
   float light = lit(atShadow, 0.0);
-  vec3 open = unblocked(onMap, 0.0);
+  vec3 open = unblocked(onMap).rgb;
   if (min(light, open.g) > 0.999) discard;
   result = vec4(0.0, 0.0, 0.0, 1.0 - shade((FILL + FILL_SLOPE * FILL_AXIS.z) * open, LIGHT.z * light).g);
 }
@@ -336,9 +337,12 @@ void main() {
   occlude(inSpace, n);
   // Whether a stone lies on top, for the groove at the rim: looked up far enough inside for the soft edges of the map, and half a stone up.
   float across = length(n.xy);
-  vec2 inside = inSpace.xy - (across > 0.001 ? n.xy / across : vec2(0.0)) * 1.5 / HEIGHT_TEXELS * w;
-  float top = inSpace.z + (depth + 0.5 * THICK) * w;
-  float covered = 1.0 - texture(heights, vec3(inside / heightSize, 1.0 - top / shadowTop));
+  vec2 outward = across > 0.001 ? n.xy / across : vec2(0.0);
+  vec2 inside = inSpace.xy - outward * 1.5 / HEIGHT_TEXELS * w;
+  float top = 1.0 - (inSpace.z + (depth + 0.5 * THICK) * w) / shadowTop;
+  // On both sides along the rim, or the coarse map would let the groove reach past the end of the stone on top.
+  vec2 along = vec2(-outward.y, outward.x) * 0.5 / HEIGHT_TEXELS * w;
+  float covered = 1.0 - max(texture(heights, vec3((inside + along) / heightSize, top)), texture(heights, vec3((inside - along) / heightSize, top)));
   // Half covered is the edge of the stone on top: beside it the rim is open.
   result.b = max(2.0 * covered - 1.0, 0.0);
 }
