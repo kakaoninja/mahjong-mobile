@@ -18,11 +18,11 @@ export function snap(px: number): number {
 }
 
 /**
- * The height of a stone's face and the visible edge of its side, in whole device pixels, as its width already is (see measure in table.ts).
- * The edge is rounded up: the layers of a pile are up to that far apart, and no gap may show between them.
+ * The height of a stone's face and how far one layer shifts it (K), in whole device pixels, as its width already is (see measure in table.ts).
+ * So every layer of a pile shows the same edge, and its faces rest on whole pixels without moving sideways against each other.
  */
-export function size(w: number): { height: number; edge: number } {
-  return { height: snap(RATIO * w), edge: Math.ceil(E * w * devicePixelRatio - 0.01) / devicePixelRatio };
+export function size(w: number): { height: number; shift: number } {
+  return { height: snap(RATIO * w), shift: snap(K * w) };
 }
 
 export function translate(left: number, top: number): string {

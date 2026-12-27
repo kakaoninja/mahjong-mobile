@@ -26,6 +26,7 @@ import {
   statsWith,
   stopClock,
   stone,
+  stoneEdge,
   tap,
   tapAt,
   test,
@@ -106,8 +107,8 @@ test.describe('play on a hand-made board', () => {
       const slot = (await page.locator(`.table-host .slot[data-slot="${s}"]`).boundingBox())!;
       expect(slot.width).toBeCloseTo(face.width, 1);
       expect(slot.height).toBeCloseTo(face.height, 1);
-      expect(slot.x - face.x).toBeCloseTo(face.width * 0.09, 1);
-      expect(slot.y - face.y).toBeCloseTo(face.width * 0.09, 1);
+      expect(slot.x - face.x).toBeCloseTo(stoneEdge(face.width), 1);
+      expect(slot.y - face.y).toBeCloseTo(stoneEdge(face.width), 1);
     }
   });
 
@@ -170,7 +171,7 @@ test.describe('play on a hand-made board', () => {
       // It ends at its own open slot, one layer higher if it makes a pair, before it moves on to its partner.
       // The slot marks the stone's base, one stone edge right of and below its face.
       const slot = (await page.locator(`.table-host .slot[data-slot="${slots[0]}"]`).boundingBox())!;
-      const off = slot.width * (name === 'with no partner' ? 0.09 : 0.18);
+      const off = stoneEdge(slot.width) * (name === 'with no partner' ? 1 : 2);
       const [at, start, end] = [await centre(el), (await el.boundingBox())!.y, slot.y - off];
       await stopClock(page);
       await page.mouse.click(at.x, at.y);
@@ -204,19 +205,19 @@ test.describe('play on a hand-made board', () => {
       const at = async (ms: number) => {
         const [[partner, tapped]] = await pair.at([ms]);
         // The slot marks the stone's base, one stone edge right of its face. The pair ends one layer higher, as far to the left again.
-        const slot = (i: number) => slotX + i * pitch - width * 0.18;
+        const slot = (i: number) => slotX + i * pitch - 2 * stoneEdge(width);
         return {
           partnerOff: Math.abs(partner.left - slot(0)),
           tappedOff: Math.abs(tapped.left - slot(holder.length)),
           gap: (tapped.left - partner.left) / width - 1,
           // How far the stones are below the raised layer, in stone widths.
-          low: [partner.top, tapped.top].map((y) => (y - (slotY - width * 0.18)) / width),
+          low: [partner.top, tapped.top].map((y) => (y - (slotY - 2 * stoneEdge(width))) / width),
           layer: [partner.layer, tapped.layer],
           opacity: [partner.opacity, tapped.opacity],
         };
       };
-      expect((await at(0)).low[0], 'the partner starts in the layer of the holder').toBeCloseTo(0.09, 2);
-      expect((await at(glide / 2)).low[0], 'and rises during the glide').toBeCloseTo(0.045, 2);
+      expect((await at(0)).low[0], 'the partner starts in the layer of the holder').toBeCloseTo(stoneEdge(width) / width, 2);
+      expect((await at(glide / 2)).low[0], 'and rises during the glide').toBeCloseTo(stoneEdge(width) / width / 2, 2);
       const own = await at(glide);
       for (const y of own.low) expect(y, 'both are one layer higher').toBeCloseTo(0, 2);
       for (const z of own.layer) expect(z).toBeCloseTo(1, 5);
@@ -607,7 +608,7 @@ test.describe('start and end animation', () => {
     const slots = await Promise.all([0, 1].map((i) => page.locator(`.table-host [data-slot="${i}"]`).boundingBox()));
     const pair = await movements(page, [3, 0], () => tap(stone(page, 3)));
     const place = async (ms: number) =>
-      (await pair.at([ms]))[0].map(({ left, top }, i) => Math.hypot(left + 0.18 * slots[i]!.width - slots[i]!.x, top + 0.18 * slots[i]!.width - slots[i]!.y));
+      (await pair.at([ms]))[0].map(({ left, top }, i) => Math.hypot(left + 2 * stoneEdge(slots[i]!.width) - slots[i]!.x, top + 2 * stoneEdge(slots[i]!.width) - slots[i]!.y));
     const [near, far] = own[0] < own[1] ? [0, 1] : [1, 0];
     const first = await place(own[near]);
     expect(first[near]).toBeLessThan(1);
@@ -854,6 +855,29 @@ test.describe('light', () => {
     // The upper stone covers the last 0.09 of its neighbours. The shadow lies beside it.
     expect(await light(3, 0.88, 0.8), 'left of it').toBeLessThan(open3[0] - 40);
     expect(await light(2, 0.5, 1.21), 'above it').toBeLessThan(open3[0] - 40);
+  });
+
+  test('every layer of a pile shows the same edge', async ({ page }) => {
+    const base = seedGame({ faces: [31, 31, 31, 31, 31, 31] });
+    // The last stone only makes the others smaller.
+    await open(page, { ...base, deal: { ...base.deal, positions: [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0], [0, 8, 0]] } });
+    await waitLanded(page);
+    const shot = await imageData(page, await page.screenshot());
+    const scale = shot.width / page.viewportSize()!.width;
+    const boxes = await liveStones(page).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+    /** Brightness from the rim of the face of stone `s` to that of the stone below, on the right. */
+    const edge = (s: number) => {
+      const { right, top, height } = boxes[s];
+      const from = Math.round(right * scale);
+      const y = Math.round((top + height / 2) * scale);
+      return Array.from({ length: Math.round(boxes[s - 1].right * scale) - from }, (_, i) => shot.data[(y * shot.width + from + i) * 4 + 1]);
+    };
+    // Not the top stone: none takes light from its rim.
+    const [first, ...others] = [1, 2, 3].map(edge);
+    for (const other of others) {
+      expect(other.length).toBe(first.length);
+      expect(Math.max(...other.map((v, i) => Math.abs(v - first[i])))).toBeLessThan(4);
+    }
   });
 
   test('with a graphics card, the fill light gets weaker beside a higher stone, also where no shadow falls', async ({ page }) => {
