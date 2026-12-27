@@ -91,12 +91,14 @@ async function drawAll(set: StoneSet, faces: Iterable<number>, px: Pixels, large
   const rows = Math.ceil(count / columns);
   const fits = Math.min(1, largest / (columns * px.width), largest / (rows * px.height));
   const [w, h] = [Math.floor(px.width * fits), Math.floor(px.height * fits)];
-  const [artW, artH] = [w * (1 - 2 * FREE), h * (1 - 2 * FREE)];
+  // Whole pixels: Firefox turns an svg into pixels first, and would blur them when it draws them in between.
+  const [left, top] = [Math.round(w * FREE), Math.round(h * FREE)];
+  const [artW, artH] = [w - 2 * left, h - 2 * top];
   const images = await Promise.all(
     [...cells].map(async ([face, cell]) => ({ cell, image: await picture(await text(faceUrls[set][face]!), artW, artH, 'meet') })),
   );
   const c = canvas(columns * w, rows * h);
-  for (const { cell, image } of images) c.drawImage(image, (cell % columns) * w + w * FREE, Math.floor(cell / columns) * h + h * FREE, artW, artH);
+  for (const { cell, image } of images) c.drawImage(image, (cell % columns) * w + left, Math.floor(cell / columns) * h + top, artW, artH);
   return { canvas: c.canvas, columns, rows, cells };
 }
 
@@ -104,7 +106,8 @@ async function drawAll(set: StoneSet, faces: Iterable<number>, px: Pixels, large
 export async function drawBack(look: Look, px: Pixels): Promise<HTMLCanvasElement> {
   const art = backArt[look.back];
   const c = canvas(px.width, px.height);
-  const free = look.padding ? BACK_PADDING * px.width : 0;
+  // Whole pixels, as for the faces.
+  const free = look.padding ? Math.round(BACK_PADDING * px.width) : 0;
   const [w, h] = [px.width - 2 * free, px.height - 2 * free];
   const image = art.svg && (await picture(art.svg, w, h, 'slice'));
 
