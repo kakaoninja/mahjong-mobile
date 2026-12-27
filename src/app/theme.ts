@@ -1,5 +1,6 @@
-import { BACKS, applyLook } from '../art/backs';
-import { E, RATIO, createStone } from '../view/stone';
+import { BACKS } from '../art/backs';
+import { E, RATIO, snap } from '../view/stone';
+import { BLANK, show, still, whileShown } from './still';
 import type { Settings } from './storage';
 
 /** The settings these controls show and change: the backs, the backface padding and the selection highlight. */
@@ -9,7 +10,8 @@ type ThemeSettings = Pick<Settings, 'back' | 'padding' | 'highlight'>;
 const STONE_W = 28;
 const TARGET_W = 38;
 const TARGET_H = 44;
-const EDGE = E * STONE_W;
+/** Room for the shadow round the target, in px, as in app.css. */
+const MARGIN = 6;
 const STEP: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
 export interface Theme {
@@ -17,16 +19,18 @@ export interface Theme {
   sync(look: ThemeSettings): void;
 }
 
-/** A small back stone for a swatch, placed in its target. */
-function createSwatch(): HTMLElement {
-  const el = createStone(0, null, 'back');
-  Object.assign(el.style, {
-    width: `${STONE_W}px`,
-    height: `${RATIO * STONE_W}px`,
-    left: `${(TARGET_W - STONE_W - EDGE) / 2}px`,
-    top: `${(TARGET_H - RATIO * STONE_W - EDGE) / 2}px`,
+function drawSwatch(canvas: HTMLCanvasElement, back: Settings['back'], padding: boolean) {
+  const w = snap(STONE_W);
+  const left = snap(MARGIN + (TARGET_W - w * (1 + E)) / 2);
+  const top = snap(MARGIN + (TARGET_H - w * (RATIO + E)) / 2);
+  void show(canvas, {
+    width: TARGET_W + 2 * MARGIN,
+    height: TARGET_H + 2 * MARGIN,
+    w,
+    set: 'traditional',
+    look: { back, padding, highlight: false },
+    stones: [still(BLANK, left, top, true)],
   });
-  return el;
 }
 
 /** The arrow keys move the choice within a radio group, round its ends. */
@@ -54,10 +58,15 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof ThemeSe
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-label', label);
     button.dataset.backChoice = id;
-    button.append(createSwatch());
+    const canvas = document.createElement('canvas');
+    button.append(canvas);
     backs.append(button);
     button.addEventListener('click', () => change('back', id));
-    return { id, button };
+    return { id, button, canvas };
+  });
+
+  const draw = whileShown(backs, () => {
+    for (const { id, canvas } of swatches) drawSwatch(canvas, id, padding.checked);
   });
 
   function sync(look: ThemeSettings) {
@@ -67,8 +76,8 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof ThemeSe
       const on = id === look.back;
       button.setAttribute('aria-checked', String(on));
       button.tabIndex = on ? 0 : -1;
-      applyLook(button, { back: id, padding: look.padding });
     }
+    draw();
   }
 
   padding.addEventListener('change', () => change('padding', padding.checked));

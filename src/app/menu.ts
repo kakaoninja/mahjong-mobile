@@ -13,6 +13,7 @@ const MODE_NAMES: Readonly<Record<Mode, string>> = { shelf: 'Shelf mode', classi
 export function createMenu(dialog: HTMLDialogElement, store: KeyValue, leave: () => void): (mode: Mode, inGame: boolean) => void {
   const pages = [...dialog.querySelectorAll<HTMLElement>('.page')];
   const themeButton = dialog.querySelector<HTMLButtonElement>('[data-open="theme"]')!;
+  const themePage = dialog.querySelector<HTMLElement>('[data-page="theme"]')!;
   const leaveButton = dialog.querySelector<HTMLButtonElement>('[data-leave]')!;
   const body = dialog.querySelector<HTMLTableSectionElement>('tbody')!;
   const modeName = dialog.querySelector<HTMLElement>('.mode-name')!;
@@ -71,7 +72,8 @@ export function createMenu(dialog: HTMLDialogElement, store: KeyValue, leave: ()
 
   return (mode, inGame) => {
     fill(loadStats(store), mode);
-    themeButton.hidden = !inGame;
+    // Without its page hidden too, its swatches would be drawn for nothing.
+    themeButton.hidden = themePage.hidden = !inGame;
     leaveButton.hidden = !inGame;
     showPage('main');
     dialog.showModal();

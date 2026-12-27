@@ -1,13 +1,17 @@
 import { faceUrls } from '../art/faces';
 import { createSlots, measure, placeSlots } from '../view/table';
-import { E, K, RATIO, createStone, size, snap, translate } from '../view/stone';
+import { E, K, RATIO, snap } from '../view/stone';
 import type { Deal } from '../game/types';
+import { show, still, whileShown } from './still';
 import type { Settings } from './storage';
 
 /** Stones on the start screen. */
 const COUNT = 20;
-/** Keeps stones and their edges inside the screen, in px, beside the safe areas. */
+/** Free room at the left and the top of the screen, in px, beside the safe areas. */
 const MARGIN = 24;
+/** How far the shadow of a stone on the top layer can reach beyond its side, in stone widths, and the blur beyond that, in px: this much stays free at the right and the bottom. */
+const SHADOW = 0.47;
+const BLUR = 5;
 /** Chance of each layer, from the bottom. At most three layers. */
 const LAYER_WEIGHTS = [0.6, 0.3, 0.1];
 /** One stone in this many turns when upside-down stones are on. Counted, not drawn by chance: with 20 stones chance strays far from a third. */
@@ -73,7 +77,8 @@ export interface Scatter {
  */
 export function createScatter(container: HTMLElement, holder: HTMLElement): Scatter {
   let spots: Spot[] = [];
-  let stones: HTMLElement[] = [];
+  /** Made anew each time the screen opens, so that it never shows an old scatter. */
+  let canvas: HTMLCanvasElement | null = null;
   let last: Settings | null = null;
   const holderSlots = createSlots(holder);
 
@@ -92,12 +97,13 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     const w = Math.min(72, Math.max(44, Math.min(W, H) * 0.15));
     // The top layer is drawn up and left by two layers' shift: the free area starts that much inside.
     const lift = 2 * K * w;
+    const used = MARGIN + lift + SHADOW * w + BLUR;
     return {
       w,
       x0: padL + MARGIN + lift,
       y0: top + MARGIN + lift,
-      fw: W - 2 * MARGIN - lift - w * (1 + E),
-      fh: H - 2 * MARGIN - lift - w * (RATIO + E),
+      fw: W - used - w * (1 + E),
+      fh: H - used - w * (RATIO + E),
     };
   }
 
@@ -177,74 +183,61 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     return list;
   }
 
-  function faceOf(s: Spot, settings: Settings): string {
-    const urls = faceUrls[settings.stoneSet];
-    return urls[Math.floor(s.r * urls.length)];
-  }
-
-  /** Puts the stones where their spots say, and the holder, with the sizes of the current screen. */
+  /** Draws the stones where their spots say, and places the holder, with the sizes of the current screen. */
   function render() {
-    const g = geometry();
-    container.style.setProperty('--stone', `${g.w}px`);
+    if (!last || !canvas) return;
     const h = holderGeometry();
     holder.style.setProperty('--stone', `${h.w}px`);
     placeSlots(holderSlots, h);
-    spots.forEach((s, i) => {
-      const b = body(s, g);
-      Object.assign(stones[i].style, {
-        width: `${g.w}px`,
-        height: `${size(g.w).height}px`,
-        transform: translate(snap(b.x), snap(b.y)),
-        zIndex: String(s.z * 1000 + i),
-      });
+    const { stoneSet, back, padding, upsideDown } = last;
+    const count = faceUrls[stoneSet].length;
+    const g = geometry();
+    void show(canvas, {
+      width: container.clientWidth,
+      height: container.clientHeight,
+      w: g.w,
+      set: stoneSet,
+      look: { back, padding, highlight: false },
+      stones: spots.map((s) => {
+        const b = body(s, g);
+        return still(Math.floor(s.r * count), snap(b.x), snap(b.y), upsideDown && s.turn, s.z);
+      }),
     });
   }
 
-  function removeStones() {
-    stones.forEach((el) => el.remove());
-    stones = [];
-    spots = [];
-  }
-
-  function build(settings: Settings) {
-    container.hidden = false;
-    holder.hidden = settings.mode !== 'shelf';
-    removeStones();
-    last = settings;
+  function build() {
+    if (!canvas) container.append((canvas = document.createElement('canvas')));
     const g = geometry();
+    spots = [];
     for (let i = 0; i < SCATTERS && spots.length < ENOUGH; i++) {
       const next = sample(g);
       if (next.length > spots.length) spots = next;
     }
-    stones = spots.map((_, i) => createStone(i, faceUrls.riichi[0], 'face'));
-    container.append(...stones);
-    update(settings);
     render();
   }
 
-  function update(settings: Settings) {
-    last = settings;
-    spots.forEach((s, i) => {
-      const el = stones[i];
-      el.querySelector('img')!.src = faceOf(s, settings);
-      el.dataset.side = settings.upsideDown && s.turn ? 'back' : 'face';
-    });
-  }
-
-  /** After a resize the holder is placed again; the stones keep their places if they still fit, otherwise they are scattered again. */
-  function fit() {
-    if (!last) return;
-    if (spots.length === 0 || fits(spots, geometry())) render();
-    else build(last);
-  }
-
-  window.addEventListener('resize', fit);
+  // Scatters the stones when the screen has opened. After a resize they keep their places if they still fit, otherwise they are scattered again.
+  whileShown(container, () => {
+    if (canvas && fits(spots, geometry())) render();
+    else build();
+  });
 
   return {
-    place: build,
-    update,
+    place(settings) {
+      last = settings;
+      container.hidden = false;
+      holder.hidden = settings.mode !== 'shelf';
+      // Otherwise the screen opens now. The stones then wait for the next frame: they come after the small ones on the card, so that
+      // their faces are the last ones drawn, and are still there when only the back changes.
+      if (canvas) build();
+    },
+    update(settings) {
+      last = settings;
+      render();
+    },
     hide() {
-      removeStones();
+      canvas?.remove();
+      canvas = null;
       container.hidden = true;
       holder.hidden = true;
     },

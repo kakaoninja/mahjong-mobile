@@ -1,10 +1,12 @@
 import { faceUrls } from '../art/faces';
 import type { StoneSet } from '../game/types';
-import { RATIO, createStone } from '../view/stone';
+import { E, RATIO, snap } from '../view/stone';
+import { BLANK, show, still, whileShown } from './still';
 
 const SHOWN = 3;
-/** The white dragon is a blank stone in both sets, so it shows nothing of them. */
-const BLANK = 31;
+/** Between two stones, and room for the shadow round all of them, in px, as in app.css. */
+const GAP = 3;
+const MARGIN = 10;
 /** Flowers and seasons, from here to the end. Only the Traditional set has them. */
 const FIRST_FLOWER = 34;
 
@@ -14,7 +16,7 @@ export interface StoneSets {
   shuffle(): void;
 }
 
-/** Different random faces of a set. Traditional always has a flower or a season among them, as those tell it from Riichi. */
+/** Different random faces of a set, never the blank one, which shows nothing of it. Traditional always has a flower or a season among them, as those tell it from Riichi. */
 function sample(set: StoneSet): number[] {
   const pool = shuffled(faceUrls[set].map((_, face) => face).filter((face) => face !== BLANK));
   const extra = pool.find((face) => face >= FIRST_FLOWER);
@@ -36,37 +38,47 @@ export function createStoneSets(row: HTMLElement, choose: (stoneSet: StoneSet) =
   const box = row.querySelector<HTMLInputElement>('input')!;
   const text = row.querySelector<HTMLElement>('.text')!;
   const stones = row.querySelector<HTMLElement>('.stones')!;
+  let canvas = stones.appendChild(document.createElement('canvas'));
   /** The set on the switch and in the row; none before the first sync. */
   let shown: StoneSet | null = null;
+  let faces: number[] = [];
 
   box.addEventListener('change', () => choose(box.checked ? 'riichi' : 'traditional'));
 
-  /** Draws stones of a set, with new random faces. */
-  function draw(set: StoneSet) {
-    stones.replaceChildren(
-      ...sample(set).map((face) => {
-        const cell = document.createElement('span');
-        cell.className = 'swatch';
-        const el = createStone(0, faceUrls[set][face], 'face');
-        Object.assign(el.style, { width: 'var(--stone)', height: `calc(var(--stone) * ${RATIO})`, left: '0', top: '0' });
-        cell.append(el);
-        return cell;
-      }),
-    );
-  }
+  /** The stones are as big as the row of app.css. */
+  const draw = whileShown(stones, () => {
+    if (shown === null) return;
+    const { clientWidth, clientHeight } = stones;
+    const w = snap(clientHeight / (RATIO + E));
+    void show(canvas, {
+      width: clientWidth + 2 * MARGIN,
+      height: clientHeight + 2 * MARGIN,
+      w,
+      set: shown,
+      look: { back: 'plain', padding: true, highlight: false },
+      stones: faces.map((face, i) => still(face, snap(MARGIN + i * (w * (1 + E) + GAP)), MARGIN)),
+    });
+  });
 
   return {
     sync(stoneSet) {
       box.checked = stoneSet === 'riichi';
       text.textContent = stoneSet === 'riichi' ? 'Riichi' : 'Traditional';
-      // Sync runs on every settings change: the stones are only drawn when the set changes.
+      // Sync runs on every settings change: new faces only come when the set changes.
       if (stoneSet === shown) return;
       shown = stoneSet;
-      draw(stoneSet);
+      faces = sample(stoneSet);
+      draw();
     },
     shuffle() {
-      // Before the first sync there is no set to draw yet; the sync draws it then.
-      if (shown !== null) draw(shown);
+      // Before the first sync there is no set yet.
+      if (shown === null) return;
+      faces = sample(shown);
+      // A new canvas, so that the old faces do not show until the new ones are drawn.
+      const empty = document.createElement('canvas');
+      canvas.replaceWith(empty);
+      canvas = empty;
+      draw();
     },
   };
 }

@@ -112,18 +112,15 @@ async function startGame(page: Page, level: 'Easy' | 'Medium' | 'Hard' | 'Extrem
   await waitLanded(page);
 }
 
-/** Every stone has its face image. Each one must have really loaded and have an intrinsic size. */
+/** The stones are there, and every face file of the game has really loaded. One that has not would also be a page error. */
 async function expectFacesLoaded(page: Page, game: GameState) {
-  const faces = page.locator('.table-host .stone img');
-  await expect(faces).toHaveCount(game.deal.faces.length);
-  // All in one call: a round trip for each of up to 144 stones takes seconds.
-  await expect
-    .poll(() =>
-      faces.evaluateAll((els) =>
-        (els as HTMLImageElement[]).filter((el) => !(el.complete && el.naturalWidth > 0 && el.naturalHeight > 0)).map((el) => el.src),
-      ),
-    )
-    .toEqual([]);
+  await expect(page.locator('.table-host .stone')).toHaveCount(game.deal.faces.length);
+  const loaded = await page.evaluate(() =>
+    (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter((e) => e.name.endsWith('.svg') && e.responseStatus === 200)
+      .map((e) => e.name),
+  );
+  expect(new Set(loaded).size).toBeGreaterThanOrEqual(new Set(game.deal.faces).size);
 }
 
 /** Taps free face-up stones from the saved game. Each tap changes the saved game. */
@@ -140,6 +137,7 @@ async function makeMoves(page: Page, count: number) {
 /** Reloads and checks the game and the board are exactly as they were. */
 async function expectReloadKeepsGame(page: Page) {
   const game = await readGame(page);
+  await waitLanded(page);
   const shape = await snapshot(page);
   await page.reload();
   await expect(page.locator('.table-host')).toBeVisible();
@@ -209,27 +207,12 @@ test.describe('installed app', () => {
       await expectReloadKeepsGame(offline);
     }
 
-    // All seven backs: the artwork of five of them is an image, which must really load. The other two are drawn in CSS.
+    // All seven backs are drawn, each in its own way.
     await offline.evaluate(() => localStorage.removeItem('mahjong.game'));
     await offline.reload();
-    const backs = await offline.locator('.choice .backs').getByRole('radio').all();
-    expect(backs).toHaveLength(7);
-    let images = 0;
-    for (const back of backs) {
-      await tap(back);
-      const width = await back.evaluate(async (el) => {
-        const url = /url\("(.+?)"\)/.exec(getComputedStyle(el.querySelector('.back')!).backgroundImage)?.[1];
-        if (!url) return null;
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        return image.naturalWidth;
-      });
-      if (width === null) continue;
-      images++;
-      expect(width).toBeGreaterThan(0);
-    }
-    expect(images, 'backs with an image').toBe(5);
+    await expect
+      .poll(() => offline.locator('.choice .backs canvas').evaluateAll((els) => new Set((els as HTMLCanvasElement[]).map((el) => el.toDataURL())).size))
+      .toBe(7);
 
     // The menu's licences link opens licences.txt from the cache, not the home page.
     await tap(offline.getByRole('button', { name: 'Menu' }));
