@@ -137,7 +137,7 @@ void main() {
   inSpace = world;
   facing = turned(normal);
   level = part == 2.0 ? facing : turned(vec3(0.0, 0.0, part == 0.0 ? 1.0 : -1.0));
-  onFace = p.xy - SHEAR * (abs(p.z) - (0.5 * THICK - BEVEL) * w) * vec2(part == 1.0 ? -1.0 : 1.0, 1.0);
+  onFace = p.xy - shear * (abs(p.z) - (0.5 * THICK - BEVEL) * w) * vec2(part == 1.0 ? -1.0 : 1.0, 1.0);
   kind = part;
   opacity = state.x;
   selected = state.w;
