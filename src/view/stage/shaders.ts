@@ -110,7 +110,7 @@ void occlude(vec3 world, vec3 n) {
     vec2 to = far * vec2(cos(angle), sin(angle));
     // From a side, look away from the stone itself.
     to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
-    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + OPEN_BIAS);
+    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + mix(0.04, OPEN_BIAS, max(n.z, 0.0)));
     vec3 at = world + way * w;
     sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
   }
@@ -348,13 +348,13 @@ void main() {
   if (along.x + along.y > 0.0) along = -along; // to the left or up
   // Looks further and further to both sides along the rim, so that the groove fades out along the round corner of the stone on top.
   // But never past the corner of this stone: where both end together, the groove runs on round it.
-  vec2 most = (vec2(0.5, 0.5 * RATIO) - 0.04) * w;
+  vec2 most = (vec2(0.5, 0.5 * RATIO) - 0.06) * w;
   vec2 from = inSpace.xy - middle;
   for (int i = 0; i < 4; i++) {
     float part = float(i) / 3.0;
     // At its left and upper end the open rim beside it is in full view, so there the groove ends sooner.
-    vec2 a = (middle + clamp(from + mix(0.02, 0.05, part) * along, -most, most)) / heightSize;
-    vec2 b = (middle + clamp(from - RADIUS * part * along, -most, most)) / heightSize;
+    vec2 a = (middle + clamp(from + mix(0.03, 0.06, part) * along, -most, most)) / heightSize;
+    vec2 b = (middle + clamp(from - mix(0.01, 0.1, part) * along, -most, most)) / heightSize;
     result.b += 0.25 * (1.0 - max(texture(tops, vec3(a, top)), texture(tops, vec3(b, top))));
   }
 }

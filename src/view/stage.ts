@@ -125,7 +125,7 @@ const OCCLUSION = 3;
 const IN_SUN = 0.6;
 /** How much stronger it is in the groove between two stones that lie on each other. There it dims the sun as much as the fill. */
 const IN_GROOVE = 0.7;
-/** What stands less than this above a point takes no light from it, in stone widths. More of it makes the seams between stones side by side lighter. */
+/** What stands less than this above a level point takes no light from it, in stone widths. More of it makes the seams between stones side by side lighter. On upright sides it is less, or the seams would not reach the corners. */
 const OPEN_BIAS = 0.09;
 /** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
 const HEIGHT_TEXELS = 8;
