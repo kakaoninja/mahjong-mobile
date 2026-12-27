@@ -1,6 +1,6 @@
 # Design
 
-Agreed with the user on 2026-12-23; Classic mode, larger levels and themes on 2026-12-25. Items marked *(default)* were not discussed and fill a gap;
+Agreed with the user on 2026-12-23; Classic mode, larger levels and themes on 2026-12-25; real 3D stones on 2026-12-27. Items marked *(default)* were not discussed and fill a gap;
 everything else is a user decision.
 
 ## Purpose
@@ -190,21 +190,12 @@ From top to bottom:
 ## Look and feel
 
 - Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
-- Layers are readable through a slight offset, a visible stone edge with a darker bottom outline, and a soft static shadow.
-  A stone only casts its shadow on the layer directly below it, and the bottom layer on the table. Never further down, nor on stones of the same height.
-  Stacked stones lie flush, so a stone casts no shadow on the sides of those under it, nor on those of other stones with something on them.
-  Only where a neighbouring pile sticks out at the right end of a bottom side, or at the lower end of a right side, its top stone shades that corner, evenly from the top layer of the shaded pile to the lowest.
-  Instead, sides darken downwards in one gradient from layer to layer, and all sides in one layer look the same. In the top layer of the deal they have one even colour, apart from the shades below.
-  Where a stone stands on the table or on a face, its soft shadow also climbs a bit up its own right and bottom side: darkest at the ground, and less far than on the ground, as we see the side from an angle. Not where the side goes on in that of a stone below.
-  The short bottom side is a little darker than the long right side, as if light came from one direction.
-  The soft shadow has the outline of the whole stone, face and side together, a little larger, and is equally dark all round.
-  A side is shaded at the corners where it meets other stones of its layer, like ambient occlusion: narrow, starting softly and getting darker into the corner. It runs on over the sides below in a pile:
-  - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and 2 to 3px on the side of that next stone.
-  - Where a stone sticks out at its left or upper end, two sides meet in an inner corner: both are darker there, the bottom side a bit more. Where a third stone lies level in that corner, all three get another shade on top, like that next to a level stone.
-  - Where two stones only meet diagonally: both sides have a shade from the lower right corner of the upper left stone on, a fifth of a stone wide and less dark than the others, not along the edge of the other stone. Next to a higher pile, its shadow goes on over all layers instead. On the other diagonal, the sides of both stones have a dark one at the corner, a tenth of a stone wide. Not where stones all round hide the corner.
-  - The gaps between rounded corners are dark, also where a stone starts in the middle of a side. The shade fades out from there over the side.
-  The bottom outline is a darker tone of the side's own colour.
-  Where a stone stands on the table or on a face, that line is the last pixel of its side, on the long and the short side alike. Nothing of the stone is drawn beyond its edge.
+- The stones are real 3D bodies: rounded corners, a slightly rounded rim, one layer thick. They are drawn with WebGL (three.js).
+- One directional light from the upper left casts all shadows, on the stones and on the table, with slightly soft edges. Everything else is an even fill light.
+  **There are no hand-made shadows or shades**, and no special cases for how stones lie: geometry and light alone decide. Outlines are smoothed.
+- We look straight down, but one layer up shows as a small shift up and left. So faces are never distorted, and the right and bottom sides of the stones show.
+  These sides are turned away from the light; the bottom one is a little darker. *(default)*
+- A picture is only drawn when something moves or changes. On a device that cannot keep up, moving pictures get a lower resolution; at rest it is always full. *(default)*
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
   Without it, the back fills the whole stone, also while it turns over.
@@ -213,35 +204,33 @@ From top to bottom:
   pair bounces apart and fades out, stone flips, peeked stone glides back. They run at the same speed in every browser.
   A pair plays them in order: upside-down stones flip where they lie, each stone from the board glides to a place
   one layer above an open slot (up and left, as on the board) and waits there for the other. A stone already in the holder rises by one layer
-  during that glide. The shadows move on to the stones below without a jump. Both rest there for 0.05 s,
+  during that glide. The shadows follow from their height. Both rest there for 0.05 s,
   the two speed up towards each other until they touch side by side, never on top of each other
   (always at the same speed, so the time follows from the distance: 0.3 s from the first to the last slot, less for nearer slots),
-  then bounce apart to a small gap while they fade out. Their shadows stay during the whole flight and fade out with them (in every mode). Meanwhile the holder closes its gaps.
+  then bounce apart to a small gap while they fade out. Their shadows fade out with them (in every mode). Meanwhile the holder closes its gaps.
   A glide to the holder eases in and out. A longer way takes longer, but less than in proportion:
   0.12 s times the square root of the way in stone widths.
   A flip turns the stone over in 3D, around the upright axis through its centre (middle of its width and thickness).
-  Its side shows while it turns (0.2 stone widths). It takes 0.2 s and settles with a gentle ease-out.
+  Its side shows while it turns, and it rises enough not to cut into other stones. It takes 0.2 s and settles with a gentle ease-out.
   The others settle with a soft ease-out; only the way to the clank speeds up, and a released stone keeps a lowest speed (see below). The bounce has a gentler ease-out, the fade eases in (in every mode).
-  A grabbed stone counts as lifted off the board: it no longer shades the corners of its old neighbours. Under the finger it looks as before.
-  Released, it glides straight back into its place. It has the same soft ease-out over 0.3 s as the others, but never gets slower than 2 stone widths per second, so it arrives earlier and still visibly moving. Its face glides above all other stones, but its side in the stone's own layer, so the side always lies under the faces of its neighbours. The shades and cut shadows between it and its neighbours are drawn at once and show as it lands, not later: drawing them starts earlier by the time it took at the last grab, at most 0.1 s. The animations never block the next tap.
+  A grabbed stone rises above all others.
+  Released, it glides straight back into its place. It has the same soft ease-out over 0.3 s as the others, but never gets slower than 2 stone widths per second, so it arrives earlier and still visibly moving. It stays above the others until it is nearly home, then lands. The animations never block the next tap.
 - A press of less than 150 ms that moves at most half a stone width is still a tap: the drag only begins past either limit.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
-  A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast, in its own layer.
+  A stone falls only once it is free. The number of falling stones grows exponentially; each one falls equally fast.
 - A new game, also a "Try again", builds itself up as the reverse of that: the stones fly in from off the screen, each from a random direction,
   with a clear ease-out. Most come at the start and the last ones one by one. A stone comes only after every stone that has to be there before it: played backwards, only free stones leave.
-  It flies in its own layer.
   Opening the app with a running game shows it at once, without this animation.
 - Nothing on the table can be tapped or dragged during the start and the end animation.
-  Flying and falling stones keep their z level, and their wide soft shadow stays on them unchanged.
-  They have no dark outline: it fades out as a stone starts to fall and fades in as it lands, never at once.
+  Flying and falling stones pass over the others and never cut through them.
 - No particles, screen shake, sound or vibration.
 - English only, with very little text.
 
 ### Classic: selection and pairs
 
-**Selected stone:** it lifts by half a layer, so that a strip half a layer wide shows of the stone under it, and gets a 3px warm outline around its face, inside its edge; its side has the same colour, dimmed. It is drawn over the side edges of the stones one layer up, but not over the stones right of and below it in its own layer. Its shadow, soft and round like the stone, falls on its neighbours and, darkest, on the stone under it. The narrow part of that shadow is two thirds as dark as that of a lying stone. The shades of its neighbours stay on it, also two thirds as dark: the shadow of stones one layer up, the shades at the corners of its side (they stay down where they are at rest, up to the height of its neighbours' faces, and do not rise with the stone), and a soft shade on its side along the line where the stones of its own layer meet it. Once it is matched, the pair is drawn over the neighbours too. An upside-down stone lifts first, then flips.
+**Selected stone:** it lifts by half a layer, so that a strip half a layer wide shows of the stone under it, and gets a 3px warm outline around its face, inside its edge; its side has the same colour, dimmed. An upside-down stone lifts first, then flips.
 It comes down again when it is deselected or has turned back. In Shelf mode a flipped stone is neither lifted nor outlined.
 With the switch "Selection highlight" off, it only lifts: no outline, no coloured side.
 
