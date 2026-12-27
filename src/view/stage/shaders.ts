@@ -78,30 +78,29 @@ float lit(vec3 at, float slope) {
   return sum / 144.0;
 }
 /**
- * Ambient occlusion: how much of the fill light arrives, by what stands around a point of the world. It looks at the height map
- * (the stones from straight above) at places around the point: what rises above its surface there takes light away, near things most.
- * Farther places are read from smaller, softer versions of the map, so that few of them do and no steps show.
+ * Ambient occlusion: how much of the light from all around arrives at a point of the world. It looks at the stones from straight above
+ * (a second shadow map) at places on a spiral around the point: where something stands higher than the line of sight to there, it takes
+ * light away. The nearer it is, the more of them it meets, so it gets darker towards an edge. A pile counts as solid down to the table.
  */
-uniform sampler2D heights; // stone widths
+uniform highp sampler2DShadow heights;
 uniform vec2 heightSize; // px
+uniform float shadowTop; // px
 uniform float occlusion; // 0: none
 vec3 unblocked(vec3 world, vec3 n, float w) {
   if (occlusion == 0.0) return vec3(1.0);
-  vec3 p = world / w;
-  vec2 perPx = w / heightSize;
   float sum = 0.0;
-  // Three rings of six places. Each ring is turned against the last one, and as soft as its places are far apart.
-  for (int i = 0; i < 18; i++) {
-    int ring = i / 6;
-    float far = REACH * (0.3 + 0.35 * float(ring));
-    float angle = 1.0472 * float(i) + 0.35 * float(ring);
+  for (int i = 0; i < 30; i++) {
+    float far = REACH * (0.1 + 0.9 * (float(i) + 0.5) / 30.0);
+    float angle = 2.39996 * float(i);
     vec2 to = far * vec2(cos(angle), sin(angle));
-    vec3 way = vec3(to, textureLod(heights, (p.xy + to) * perPx, 1.3 + 0.7 * float(ring)).r - p.z);
-    float l = length(way);
-    sum += max(dot(n, way) / l - 0.1, 0.0) * max(1.0 - l / (2.0 * REACH), 0.0);
+    // From a side, look away from the stone itself.
+    to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
+    vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + 0.04);
+    vec3 at = world + way * w;
+    sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
   }
   // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
-  return exp(-occlusion * sum / 9.0 * vec3(0.85, 1.0, 1.4));
+  return exp(-occlusion * sum / 15.0 * vec3(0.85, 1.0, 1.4));
 }
 /**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
@@ -170,10 +169,11 @@ void main() {
     }
   }
   vec3 n = normalize(facing);
-  vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * unblocked(inSpace, n, w);
+  vec3 open = unblocked(inSpace, n, w);
+  vec3 fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * open;
   float sun = max(dot(n, LIGHT), 0.0);
   if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
-  result = vec4(colour * shade(fill, sun), 1.0) * opacity;
+  result = vec4(colour * shade(fill, sun * mix(1.0, open.g, IN_SUN)), 1.0) * opacity;
 }
 `;
 
@@ -226,26 +226,14 @@ void main() {
 }
 `;
 
-/** The height map: the stones from straight above. */
+/** The stones from straight above. */
 export const heightVertex = `${PRECISION}${PLACE}
 uniform vec2 heightSize; // px
 uniform float shadowTop; // px
 flat out float opacity;
-out float height;
 void main() {
   vec3 world = inWorld(onStone());
   gl_Position = vec4(world.xy / heightSize * 2.0 - 1.0, clamp(1.0 - world.z / shadowTop, 0.0, 1.0) * 2.0 - 1.0, 1.0);
   opacity = state.x;
-  height = world.z / w;
-}
-`;
-
-/** Blended, so a fading stone sinks into what is below it. */
-export const heightFragment = `${PRECISION}
-flat in float opacity;
-in float height;
-out vec4 result;
-void main() {
-  result = vec4(height, 0.0, 0.0, opacity);
 }
 `;

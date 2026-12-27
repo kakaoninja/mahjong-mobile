@@ -12,10 +12,8 @@ import {
   GLSL3,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
-  HalfFloatType,
   LessEqualCompare,
   LinearFilter,
-  LinearMipmapLinearFilter,
   LinearMipmapNearestFilter,
   Mesh,
   OneFactor,
@@ -23,7 +21,6 @@ import {
   RawShaderMaterial,
   RedFormat,
   Scene,
-  SrcAlphaFactor,
   Texture,
   UnsignedIntType,
   Vector2,
@@ -37,7 +34,7 @@ import type { StoneSet } from '../game/types';
 import { K, RADIUS, RATIO, size as stoneSize } from './stone';
 import { blankFaces, drawBack, drawFaces, type Faces, type Pixels } from './stage/art';
 import { THICK, stoneGeometry } from './stage/geometry';
-import { heightFragment, heightVertex, shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
+import { heightVertex, shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
 
 export { THICK };
 
@@ -105,10 +102,12 @@ const SHADOW_TEXELS = 24;
 /** Level surfaces less than this below what casts the shadow stay lit, in stone widths. */
 const SHADOW_BIAS = 0.03;
 /** How far around a point things take fill light away from it, in stone widths, and how strongly. */
-const REACH = 0.4;
-const OCCLUSION = 4.5;
-/** Pixels of the height map per stone width. */
-const HEIGHT_TEXELS = 24;
+const REACH = 0.45;
+const OCCLUSION = 3;
+/** The share of it that also dims the sun. Without it, corners between walls that face the light would hardly show. */
+const IN_SUN = 0.6;
+/** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
+const HEIGHT_TEXELS = 10;
 /** Heights up to which shadows and depths differ, in layers. */
 const SHADOW_LAYERS = 64;
 const DEPTH_LAYERS = [-4, 1000] as const;
@@ -146,6 +145,8 @@ const defines = {
   FILL_SLOPE: float(FILL_SLOPE),
   FILL_AXIS: vec(FILL_AXIS.x, FILL_AXIS.y, FILL_AXIS.z),
   REACH: float(REACH),
+  IN_SUN: float(IN_SUN),
+  HEIGHT_TEXELS: float(HEIGHT_TEXELS),
   SIDE: rgb(SIDE),
   SELECTED_SIDE: rgb(SELECTED_SIDE, atRight),
   /** Half the width of the blur, as a share of the bias. */
@@ -187,22 +188,17 @@ export function createStage(): Stage {
   const renderer = new WebGLRenderer({ ...options, canvas, context });
   renderer.setClearColor(new Color(0), 0);
 
-  // Only its depth is used. three.js cannot do without a colour, so it is a small one.
-  const shadowMap = new WebGLRenderTarget(1, 1, { format: RedFormat, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
-  const depth = shadowMap.depthTexture!;
-  // Compared in hardware, four texels at a time.
-  depth.compareFunction = LessEqualCompare;
-  depth.minFilter = depth.magFilter = LinearFilter;
-
-  // Without these extensions no picture can hold heights: then there is no ambient occlusion either.
-  const occluded = fast !== null && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
-  const heightMap = new WebGLRenderTarget(1, 1, {
-    format: RedFormat,
-    type: HalfFloatType,
-    magFilter: LinearFilter,
-    minFilter: LinearMipmapLinearFilter,
-    generateMipmaps: true,
-  });
+  /** A map of depths. three.js cannot do without a colour, so it gets a small one. */
+  function depthMap(): WebGLRenderTarget {
+    const depth = new DepthTexture(1, 1, UnsignedIntType);
+    // Compared in hardware, four texels at a time.
+    depth.compareFunction = LessEqualCompare;
+    depth.minFilter = depth.magFilter = LinearFilter;
+    return new WebGLRenderTarget(1, 1, { format: RedFormat, depthTexture: depth });
+  }
+  const shadowMap = depthMap();
+  const heightMap = depthMap();
+  const occluded = fast !== null;
 
   let faces: Faces = blankFaces();
   const uniforms = {
@@ -216,8 +212,8 @@ export function createStage(): Stage {
     shadowTop: { value: 1 },
     shadowTexels: { value: new Vector2(1, 1) },
     shadowBias: { value: SHADOW_BIAS / (THICK * SHADOW_LAYERS) },
-    shadowMap: { value: depth } as IUniform<Texture>,
-    heights: { value: heightMap.texture } as IUniform<Texture>,
+    shadowMap: { value: shadowMap.depthTexture! } as IUniform<Texture>,
+    heights: { value: heightMap.depthTexture! } as IUniform<Texture>,
     heightSize: { value: new Vector2(1, 1) },
     occlusion: { value: occluded ? OCCLUSION : 0 },
     faces: { value: textureOf(faces.canvas) },
@@ -238,9 +234,7 @@ export function createStage(): Stage {
   const table = new RawShaderMaterial({ ...program, ...blended, depthWrite: false, side: DoubleSide, vertexShader: tableVertex, fragmentShader: tableFragment });
   // y runs down in the world but up in the map, so what the light sees of a stone counts as its back faces.
   const shadow = new RawShaderMaterial({ ...program, side: BackSide, vertexShader: shadowVertex, fragmentShader: shadowFragment });
-  const fromAbove = { ...program, side: BackSide, vertexShader: heightVertex, fragmentShader: heightFragment } as const;
-  const solidHeight = new RawShaderMaterial(fromAbove);
-  const fadingHeight = new RawShaderMaterial({ ...fromAbove, ...blended, blendSrc: SrcAlphaFactor, depthWrite: false });
+  const fromAbove = new RawShaderMaterial({ ...program, side: BackSide, vertexShader: heightVertex, fragmentShader: shadowFragment });
 
   const camera = new Camera();
   const scene = new Scene();
@@ -255,19 +249,19 @@ export function createStage(): Stage {
     to.add(mesh);
     return mesh;
   }
-  function batch(material: RawShaderMaterial, height: RawShaderMaterial, order: number): Batch {
+  function batch(material: RawShaderMaterial, order: number): Batch {
     const geometry = new InstancedBufferGeometry();
     geometry.index = shape.index;
     for (const name in shape.attributes) geometry.setAttribute(name, shape.attributes[name]!);
-    const meshes = [add(scene, geometry, material, order), add(shadowScene, geometry, shadow, order), add(heightScene, geometry, height, order)];
+    const meshes = [add(scene, geometry, material, order), add(shadowScene, geometry, shadow, order), add(heightScene, geometry, fromAbove, order)];
     return { geometry, meshes, place: perStone(0), state: perStone(0) };
   }
-  const solid = batch(solidStone, solidHeight, 0);
+  const solid = batch(solidStone, 0);
   const ground = new BufferGeometry();
   ground.setAttribute('corner', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
   ground.setIndex([0, 2, 1, 1, 2, 3]);
   add(scene, ground, table, 1);
-  const fading = batch(fadingStone, fadingHeight, 2);
+  const fading = batch(fadingStone, 2);
 
   let stones: readonly number[] = [];
   let stoneSet: StoneSet = 'traditional';
@@ -518,7 +512,7 @@ export function createStage(): Stage {
       revive();
       for (const u of [uniforms.faces, uniforms.back]) u.value.dispose();
       for (const b of [solid, fading]) b.geometry.dispose();
-      for (const m of [solidStone, fadingStone, table, shadow, solidHeight, fadingHeight]) m.dispose();
+      for (const m of [solidStone, fadingStone, table, shadow, fromAbove]) m.dispose();
       ground.dispose();
       shadowMap.dispose();
       heightMap.dispose();

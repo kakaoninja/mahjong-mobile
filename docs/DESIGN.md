@@ -192,7 +192,7 @@ From top to bottom:
 - Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
 - The stones are real 3D bodies: rounded corners, a slightly rounded rim, one layer thick. They are drawn with WebGL (three.js).
 - One directional light from the lower right casts all shadows, on the stones and on the table, with slightly soft edges. Everything else is an even fill light.
-  Less of the fill light reaches gaps and corners (ambient occlusion), computed from the heights of the stones. Without a graphics card there is none, as it would be too slow.
+  Less light reaches gaps and corners, less and less towards their edges, also where the walls of two piles meet (ambient occlusion). It is computed from the heights of the stones. Without a graphics card there is none, as it would be too slow.
   **There are no hand-made shadows or shades**, and no special cases for how stones lie: geometry and light alone decide. Outlines are smoothed.
 - We look straight down, but one layer up shows as a small shift up and left. So faces are never distorted, and the right and bottom sides of the stones show.
   Both face the light; the shadows fall up and to the left.
