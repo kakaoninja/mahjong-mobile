@@ -204,6 +204,7 @@ From top to bottom:
   - Where two stones only meet diagonally: both sides have a shade from the lower right corner of the upper left stone on, a fifth of a stone wide and less dark than the others, not along the edge of the other stone. Next to a higher pile, its shadow goes on over all layers instead. On the other diagonal, the sides of both stones have a dark one at the corner, a tenth of a stone wide. Not where stones all round hide the corner.
   - The gaps between rounded corners are dark, also where a stone starts in the middle of a side. The shade fades out from there over the side.
   The bottom outline is a darker tone of the side's own colour.
+  Where a stone stands on the table or on a face, that line is the last pixel of its side, on the long and the short side alike. Nothing of the stone is drawn beyond its edge.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
   Without it, the back fills the whole stone, also while it turns over.

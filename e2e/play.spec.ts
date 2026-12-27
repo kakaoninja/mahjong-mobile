@@ -996,6 +996,44 @@ test('the shadow beside a stone climbs up its side from the ground, but not wher
   for (const drop of [flush.upper, flush.lower, flush.bottom, half.lower]) expect(Math.abs(drop)).toBeLessThanOrEqual(1);
 });
 
+test('on the ground, the dark line of a stone is the last pixel of its side, and only shadow lies beyond it', async ({ page }) => {
+  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
+  // A stone in the middle of four others, so faces lie beside both of its sides.
+  const positions = [[0, 0, 0], [0, 2, 0], [0, 0, 2], [0, 2, 2], [1, 1, 1], [0, 6, 0]] as const;
+  await open(page, { ...row, deal: { ...row.deal, positions } });
+  await expect(liveStones(page)).toHaveCount(6);
+  const shot = (await page.screenshot()).toString('base64');
+  const edges = await page.evaluate(async (shot) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [img.width, img.height];
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const scale = img.width / innerWidth;
+    const { left, top, right, bottom, width } = document.querySelector('.table-host .stone[data-stone="4"]')!.getBoundingClientRect();
+    const edge = Math.ceil(0.09 * width * scale - 0.01);
+    const at = (x: number, y: number) => {
+      const [red, , blue] = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+      return { red, tint: blue / red };
+    };
+    const line = Math.round(scale);
+    // The last pixel of the side, the one before the line, and the first one beyond the side.
+    return [
+      [-1, -1 - line, 0].map((d) => at(right * scale + edge + d, (top + 0.35 * width) * scale)),
+      [-1, -1 - line, 0].map((d) => at((left + 0.35 * width) * scale, bottom * scale + edge + d)),
+    ];
+  }, shot);
+  for (const [last, before, beyond] of edges) {
+    expect(before.red - last.red).toBeGreaterThan(10);
+    expect(beyond.red).toBeGreaterThan(last.red);
+    // The side is brown, the shaded ivory nearly grey.
+    expect(last.tint).toBeLessThan(0.75);
+    expect(beyond.tint).toBeGreaterThan(0.85);
+  }
+});
+
 test('the shade between two piles runs on down their sides along the slant', async ({ page }) => {
   // Two piles of three, one in front of the other.
   const positions = [[0, 0], [0, 2]].flatMap(([x, y]) => [0, 1, 2].map((z) => [z, x, y] as const));

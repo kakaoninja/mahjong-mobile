@@ -48,10 +48,10 @@
   /* The side at its bottom edge, and where it meets the face. */
   --side: color-mix(in srgb, #000 var(--dark, 0%), var(--ivory-side));
   --side-top: color-mix(in srgb, #000 var(--dark-top, 0%), var(--ivory-side));
+  --short: 0.16;
 }
 
 .stone {
-  --short: 0.16;
   position: absolute;
   left: 0;
   top: 0;
@@ -113,7 +113,7 @@
   clip-path: var(--cut, none);
 }
 
-/* The tight shadow, lighter at the edges of the face than round the side, and, over it, the outline of the stone's bottom edge: in an own element, so that they can fade without a repaint. */
+/* The tight shadow, lighter at the edges of the face than round the side, and, over it, the dark line under the stone's side: in an own element, so that they can fade without a repaint. */
 .close {
   box-shadow:
     0 0 5px 1px rgba(0, 0, 0, 0.45),
@@ -127,12 +127,22 @@
     var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
 }
 
+/*
+ * The line between two layers of a pile. The short side is darker, as in .stone::after.
+ * Never on the ground beside a stone (--lined and --line, see climb in stone.ts): there it would look like the edge of the stone, one pixel too far out.
+ */
 .tight::after {
-  clip-path: var(--cut, none);
-  /* The right one, over that all round. */
-  box-shadow:
-    calc(var(--edge, 3px) + 1px) var(--edge, 3px) 0 color-mix(in srgb, #000 var(--rim-right, 22%), var(--side)),
-    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 var(--rim, 22%), var(--side));
+  --out: calc(var(--edge, 3px) + 1px);
+  content: var(--lined, '');
+  inset: var(--out) calc(-1 * var(--out)) calc(-1 * var(--out)) var(--out);
+  background:
+    linear-gradient(
+      225deg,
+      transparent calc(50% + var(--stone) * 0.11785),
+      rgba(0, 0, 0, var(--short)) calc(50% + var(--stone) * 0.11785 + var(--radius) * 0.7)
+    ),
+    color-mix(in srgb, #000 22%, var(--side));
+  mask: var(--line, none);
 }
 
 .body {
@@ -178,11 +188,11 @@
 
 /*
  * The light comes from the left: the short bottom side is a little darker than the long right one (--short).
- * The shape is the bottom side with its outline, between the slants at its two ends. It fades in round the right corner:
+ * The shape is the bottom side, between the slants at its two ends. It fades in round the right corner:
  * the slant there lies (4/3 - 1) / (2 * sqrt(2)) stone widths past the middle of the gradient.
  */
 .stone::after {
-  --out: calc(var(--edge, 3px) + 1px);
+  --out: var(--edge, 3px);
   content: '';
   position: absolute;
   inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
@@ -212,8 +222,8 @@
  * The soft shadow beside a stone climbs up its side too: darkest where the side meets the ground, on the right and at the bottom.
  * These are the shadows of the base in .close and .wide, turned inwards. We look down at the side from an angle: a stone is 0.2 stone widths thick, but only 0.09 of that show (THICK and E in the code).
  * So the shadow reaches less far on the side than on the ground, by the same share (--climb).
- * The box is the face and the side, and the face is cut out. The shade ends where the outline starts: with the shade on it, that would look like a black line. Instead, the outline itself is a little darker than between the layers of a pile (--rim), so it goes on from the shade. At the upper right and lower left corners, the shade is cut along the slants.
- * The shadows are shifted along the slants, so they follow the outline round the corner.
+ * The box is the face and the side, and the face is cut out. The last pixel of the side is a little darker still: that line is the edge of the stone, and nothing of it is drawn beyond. At the upper right and lower left corners, the shade is cut along the slants.
+ * The shadows are shifted along the slants, so they follow the edge round the corner.
  * Only stones with ground beside them have it (--climbs), and --ground leaves out the parts of the side without: see climb in stone.ts.
  */
 .stone::before {
@@ -225,8 +235,9 @@
   z-index: 1;
   inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
   border-radius: 0 var(--slant) var(--radius) var(--slant);
-  /* The long right side is lighter than the short one. So that its edge stands out from the shadow beside it just as well, it gets as dark there over its last pixels (as does its outline, --rim-right). Shifted down, that leaves the short side as it is. */
+  /* The long right side is lighter than the short one. So that its edge stands out from the shadow beside it just as well, it gets as dark there over its last pixels. Shifted down, that leaves the short side as it is. */
   box-shadow:
+    inset -1px -1px 0 rgba(0, 0, 0, 0.16),
     inset -1px 2px 3px rgba(0, 0, 0, 0.2),
     inset calc(-2px * var(--climb) + 1.5px) calc(-2px * var(--climb) + 1.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
     inset calc(-3px * var(--climb) + 1.5px) calc(-3px * var(--climb) + 1.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
