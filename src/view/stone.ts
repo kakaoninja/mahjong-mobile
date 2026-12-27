@@ -226,6 +226,7 @@ interface Parts {
   dpr: number;
   ring: string;
   face: Shape;
+  covered: Shape;
   whole: Shape;
   made: Map<string, string>;
 }
@@ -235,7 +236,7 @@ function partsFor(w: number): Parts {
     const e = size(w).edge;
     // The side and its outline: between the outline of the whole stone and that of the face.
     const ring = `path(evenodd, "${pathOf(outline(w, e + 1, 0.6))}${pathOf(outline(w, 0))}")`;
-    parts = { w, dpr: devicePixelRatio, ring, face: outline(w, 0, 1.5), whole: outline(w, e + 1, 1.5), made: new Map() };
+    parts = { w, dpr: devicePixelRatio, ring, face: outline(w, 0, 1.5), covered: outline(w, 0), whole: outline(w, e + 1, 1.5), made: new Map() };
   }
   return parts;
 }
@@ -350,7 +351,7 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
             // Where only the rounded corners of the two stones meet, there is a gap between them: the shade starts at the edge of the side, and reaches a tenth of a stone.
             if (next < 0 && !level && !lifted) add(at + into * 0.05 * w, into, 0.05 * w, 0.6);
             else add(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
-          } else if (level || next === 1) add(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
+          } else if (level || next === 1) add(at, into, step > 0 ? r : 3, step > 0 ? 0.6 : 0.5);
         }
       }
     }
@@ -400,6 +401,7 @@ function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: re
   }
   const none = halves.every((share) => share === 0);
   put(p.el, '--climbs', none ? '' : "''");
+  put(p.shadow, '--rim', none ? '' : '32%');
   if (none || halves.every((share) => share === 1)) {
     put(p.el, '--ground', '');
     return;
@@ -500,7 +502,9 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
     const [dx, dy] = [s.left - own.left, s.top - own.top];
     if (Math.abs(dx) > w + far || Math.abs(dy) > h + far) continue;
     if (s.pile > 0 || shadesPile(me, s, stones, w)) {
-      path += once(shared, `face ${dx} ${dy}`, () => pathOf(shared.face, dx, dy));
+      // With a stone right on top, its face only shows once that one is lifted. At its corners, the shadow would stick out between two piles as dark dots.
+      const covered = stones.some((o) => o.layer === s.layer + 1 && Math.abs(across(o, s, w)) < 1 && Math.abs(down(o, s, w)) < 1);
+      path += once(shared, `${covered ? 'covered' : 'face'} ${dx} ${dy}`, () => pathOf(covered ? shared.covered : shared.face, dx, dy));
       continue;
     }
     // In an inner corner, its side ends at the slant where that of the neighbouring pile starts, and that one gets no shadow.

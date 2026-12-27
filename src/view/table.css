@@ -124,7 +124,7 @@
 
 .tight::after {
   clip-path: var(--cut, none);
-  box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 22%, var(--side));
+  box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 var(--rim, 22%), var(--side));
 }
 
 .body {
@@ -181,13 +181,13 @@
  * The soft shadow beside a stone climbs up its side too: darkest where the side meets the ground, on the right and at the bottom.
  * These are the shadows of the base in .close and .wide, turned inwards. We look down at the side from an angle: a stone is 0.2 stone widths thick, but only 0.09 of that show (THICK and E in the code).
  * So the shadow reaches less far on the side than on the ground, by the same share (--climb).
- * The box is the face and the side with its outline, and the face is cut out. The outline is dark already, so the shade starts half a pixel further out: at full strength the outline would look like a black line. At the upper right and lower left corners, the shade is cut along the slants.
+ * The box is the face and the side, and the face is cut out. The shade ends where the outline starts: with the shade on it, that would look like a black line. Instead, the outline itself is a little darker than between the layers of a pile (--rim), so it goes on from the shade. At the upper right and lower left corners, the shade is cut along the slants.
  * The shadows are shifted along the slants, so they follow the outline round the corner.
  * Only stones with ground beside them have it (--climbs), and --ground leaves out the parts of the side without: see climb in stone.ts.
  */
 .stone::before {
   --climb: calc(0.09 / 0.2);
-  --out: calc(var(--edge, 3px) + 1px);
+  --out: var(--edge, 3px);
   --slant: calc(var(--radius) + var(--out));
   content: var(--climbs, none);
   position: absolute;
@@ -195,8 +195,8 @@
   inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
   border-radius: 0 var(--slant) var(--radius) var(--slant);
   box-shadow:
-    inset calc(-2px * var(--climb) + 0.5px) calc(-2px * var(--climb) + 0.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
-    inset calc(-3px * var(--climb) + 0.5px) calc(-3px * var(--climb) + 0.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
+    inset calc(-2px * var(--climb) + 1.5px) calc(-2px * var(--climb) + 1.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
+    inset calc(-3px * var(--climb) + 1.5px) calc(-3px * var(--climb) + 1.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
   clip-path: polygon(
     calc(100% - var(--out) - var(--radius) * 0.293) calc(var(--radius) * 0.293),
     calc(100% - var(--out) - var(--radius) * 0.076) calc(var(--radius) * 0.617),
