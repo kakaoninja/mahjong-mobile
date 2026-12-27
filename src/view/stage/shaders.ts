@@ -96,6 +96,7 @@ vec3 shade(vec3 fill, float sun) {
  */
 const OCCLUDE = `
 uniform highp sampler2DShadow heights;
+uniform highp sampler2DShadow tops; // the same, but sharper
 uniform vec2 heightSize; // px
 uniform float shadowTop; // px
 uniform float w;
@@ -109,10 +110,13 @@ void occlude(vec3 world, vec3 n) {
     float angle = 2.39996 * (float(i) + 0.5);
     vec2 to = far * vec2(cos(angle), sin(angle));
     // From a side, look away from the stone itself.
-    to += n.xy * (0.7 * far + 1.5 / HEIGHT_TEXELS);
+    // Nearby in the sharp map: past the soft edge of the other one, it would miss what stands right beside a corner.
+    bool near = far < 0.3;
+    to += n.xy * (0.7 * far + 1.5 / (near ? TOP_TEXELS : HEIGHT_TEXELS));
     vec3 way = vec3(to, 0.4 * far * max(n.z, 0.0) + mix(0.04, OPEN_BIAS, max(n.z, 0.0)));
     vec3 at = world + way * w;
-    sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
+    vec3 spot = vec3(at.xy / heightSize, 1.0 - at.z / shadowTop);
+    sum += max(dot(n, normalize(way)), 0.0) * (1.0 - (near ? texture(tops, spot) : texture(heights, spot)));
   }
   result = vec4(exp(-OCCLUSION * sum / float(SAMPLES)), 1.0, 0.0, 1.0);
 }
@@ -329,7 +333,6 @@ void main() {
 `;
 
 export const stoneOpenFragment = `${PRECISION}${OCCLUDE}
-uniform highp sampler2DShadow tops;
 in vec3 inSpace;
 in vec3 facing;
 in vec3 unturned;
