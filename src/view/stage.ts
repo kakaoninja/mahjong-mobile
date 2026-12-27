@@ -129,6 +129,8 @@ const IN_GROOVE = 0.7;
 const OPEN_BIAS = 0.09;
 /** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
 const HEIGHT_TEXELS = 8;
+/** The same for a second, sharper one, which shows exactly where a stone on top ends. */
+const TOP_TEXELS = 72;
 /** Points per stone width that the occlusion is worked out for, and how many places each of them looks at. */
 const OPEN_TEXELS = 24;
 const OPEN_SAMPLES = 48;
@@ -232,6 +234,7 @@ export function createStage(): Stage {
   }
   const shadowMap = depthMap();
   const heightMap = depthMap();
+  const topMap = depthMap();
   // Firefox does not refuse, but it names the software that draws.
   const occluded = fast !== null && !/llvmpipe|softpipe/i.test(String(fast.getParameter(fast.RENDERER)));
 
@@ -254,6 +257,7 @@ export function createStage(): Stage {
     shadowBias: { value: SHADOW_BIAS / (THICK * SHADOW_LAYERS) },
     shadowMap: { value: shadowMap.depthTexture! } as IUniform<Texture>,
     heights: { value: heightMap.depthTexture! } as IUniform<Texture>,
+    tops: { value: topMap.depthTexture! } as IUniform<Texture>,
     heightSize: { value: new Vector2(1, 1) },
     tiles: { value: new Vector2(1, 1) },
     faces: { value: textureOf(faces.canvas) },
@@ -452,8 +456,10 @@ export function createStage(): Stage {
       renderer.setRenderTarget(shadowMap);
       renderer.render(shadowScene, camera);
       if (occluded) {
-        renderer.setRenderTarget(heightMap);
-        renderer.render(heightScene, camera);
+        for (const map of [heightMap, topMap]) {
+          renderer.setRenderTarget(map);
+          renderer.render(heightScene, camera);
+        }
       }
     }
     if (occluded) {
@@ -534,6 +540,7 @@ export function createStage(): Stage {
       // Seen from straight above, what lies higher is further right and down than on the screen.
       const [hw, hh] = [width, height].map((v) => Math.ceil((v / w + K * HIGHEST) * HEIGHT_TEXELS)) as [number, number];
       heightMap.setSize(hw, hh);
+      topMap.setSize((hw * TOP_TEXELS) / HEIGHT_TEXELS, (hh * TOP_TEXELS) / HEIGHT_TEXELS);
       tableOpen.setSize((hw * OPEN_TEXELS) / HEIGHT_TEXELS, (hh * OPEN_TEXELS) / HEIGHT_TEXELS);
       uniforms.heightSize.value.set(hw, hh).multiplyScalar(w / HEIGHT_TEXELS);
       shadows = true;
@@ -588,7 +595,7 @@ export function createStage(): Stage {
       for (const b of [solid, fading]) b.geometry.dispose();
       for (const m of [solidStone, fadingStone, table, shadow, fromAbove, openStone, openTable]) m.dispose();
       ground.dispose();
-      for (const map of [shadowMap, heightMap, stoneOpen, tableOpen]) map.dispose();
+      for (const map of [shadowMap, heightMap, topMap, stoneOpen, tableOpen]) map.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

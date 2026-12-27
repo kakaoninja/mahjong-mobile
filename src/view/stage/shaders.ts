@@ -156,7 +156,7 @@ float groove(vec3 n) {
   float share = 0.5 - 0.5 * dot(free, vec2(-n.z, across));
   // Under a stone, no more than 0.4 ever shows. Where more does, the rim lies beside the stone on top and is open.
   // The root spreads the darkness softly over the rim, or it would be a hard line under the stone on top.
-  return sqrt(max(share, 0.0)) * (1.0 - smoothstep(0.4, 0.6, share));
+  return sqrt(max(share, 0.0)) * (1.0 - smoothstep(0.35, 1.0, share));
 }
 `;
 
@@ -317,35 +317,44 @@ out vec3 inSpace;
 out vec3 facing;
 out vec3 unturned;
 out float depth;
+flat out vec2 middle;
 void main() {
   inSpace = inWorld(onStone());
   facing = turned(normal);
   unturned = normal;
   depth = below();
+  middle = place.xy;
   gl_Position = vec4(toTile() * 2.0 - 1.0, 0.0, 1.0);
 }
 `;
 
 export const stoneOpenFragment = `${PRECISION}${OCCLUDE}
+uniform highp sampler2DShadow tops;
 in vec3 inSpace;
 in vec3 facing;
 in vec3 unturned;
 in float depth;
+flat in vec2 middle;
 void main() {
   // The lower face would cover the upper one.
   if (depth > 0.5 * THICK && dot(unturned.xy, unturned.xy) < 1e-6) discard;
   vec3 n = normalize(facing);
   occlude(inSpace, n);
-  // Whether a stone lies on top, for the groove at the rim: looked up far enough inside for the soft edges of the map, and half a stone up.
-  float across = length(n.xy);
-  vec2 outward = across > 0.001 ? n.xy / across : vec2(0.0);
-  vec2 inside = inSpace.xy - outward * 1.5 / HEIGHT_TEXELS * w;
+  // Whether a stone lies on top, for the groove at the rim.
+  result.b = 0.0;
+  if (depth > 2.0 * BEVEL || length(n.xy) < 0.001) return;
   float top = 1.0 - (inSpace.z + (depth + 0.5 * THICK) * w) / shadowTop;
-  // On both sides along the rim, or the coarse map would let the groove reach past the end of the stone on top.
-  vec2 along = vec2(-outward.y, outward.x) * 0.5 / HEIGHT_TEXELS * w;
-  float covered = 1.0 - max(texture(heights, vec3((inside + along) / heightSize, top)), texture(heights, vec3((inside - along) / heightSize, top)));
-  // Half covered is the edge of the stone on top: beside it the rim is open.
-  result.b = max(2.0 * covered - 1.0, 0.0);
+  vec2 along = normalize(vec2(-n.y, n.x)) * w;
+  // Looks further and further to both sides along the rim, so that the groove fades out along the round corner of the stone on top.
+  // But never past the corner of this stone: where both end together, the groove runs on round it.
+  vec2 most = (vec2(0.5, 0.5 * RATIO) - 0.04) * w;
+  vec2 from = inSpace.xy - middle;
+  for (int i = 0; i < 4; i++) {
+    vec2 way = RADIUS * float(i) / 3.0 * along;
+    vec2 a = (middle + clamp(from + way, -most, most)) / heightSize;
+    vec2 b = (middle + clamp(from - way, -most, most)) / heightSize;
+    result.b += 0.25 * (1.0 - max(texture(tops, vec3(a, top)), texture(tops, vec3(b, top))));
+  }
 }
 `;
 
