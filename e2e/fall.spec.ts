@@ -63,7 +63,9 @@ for (const deviceScaleFactor of [1, 2.625]) {
         await page.clock.fastForward(Math.floor(glide - 40));
         while ((await now()) < glide) await page.clock.runFor(16);
         expect(await now(), 'one of the first frames').toBeLessThan(glide + 40);
-        const after = await page.screenshot();
+        // The clock stands still, but the browser may not have shown the last frame yet: it has once two pictures are the same.
+        let after = await page.screenshot();
+        for (let last: typeof after | null = null; !last || !after.equals(last); ) [last, after] = [after, await page.screenshot()];
         const falls = await page.evaluate(
           (count) => {
             const table = document.querySelector<TableElement>('.table')!;
@@ -76,9 +78,9 @@ for (const deviceScaleFactor of [1, 2.625]) {
         await testInfo.attach('after', { body: after, contentType: 'image/png' });
 
         const [a, b] = [await imageData(page, before), await imageData(page, after)];
-        const largest = a.data.reduce((max, v, i) => Math.max(max, Math.abs(v - b.data[i])), 0);
-        // A shift by a part of a pixel changes thousands of colours, by up to 70 and more.
-        expect(largest, 'largest change of a colour').toBeLessThan(20);
+        const changed = a.data.reduce((n, v, i) => n + (Math.abs(v - b.data[i]) >= 15 ? 1 : 0), 0);
+        // A shift by a part of a pixel changes thousands of colours, by up to 70 and more. Rounding changes a few, by up to 20.
+        expect(changed, 'colours that clearly changed').toBeLessThan(30);
       });
     });
   }

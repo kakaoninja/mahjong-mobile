@@ -512,10 +512,10 @@ test.describe('selection highlight', () => {
     const selected = page.locator('.table-host [data-stone="1"]');
     await tap(selected);
     await waitLanded(page);
-    // The outline is 3 px wide, inside the edge of the face, and has far less blue than red. Ivory has nearly as much, also in the shade.
+    // The outline is 3 px wide, inside the edge of the face (at the left the round rim hides the first 0.018 stone widths), and has far less blue than red. Ivory has nearly as much, also in the shade.
     const { width } = (await selected.boundingBox())!;
     const outlined = async () => {
-      const [red, , blue] = await colourAt(page, 1, 2 / width, 0.6);
+      const [red, , blue] = await colourAt(page, 1, 0.018 + 1.5 / width, 0.6);
       return blue < red / 2;
     };
     await expect.poll(outlined).toBe(true);

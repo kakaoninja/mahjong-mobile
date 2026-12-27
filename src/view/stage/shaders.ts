@@ -119,7 +119,7 @@ const PRECISION = 'precision highp float;\n';
 
 export const stoneVertex = `${PRECISION}${PLACE}${TO_SHADOW}${PROJECT}
 uniform ivec2 grid; // columns, rows
-out vec2 onFace;
+out vec2 onFace; // px from the middle, as it shows on the screen: the round rim lies lower, so it shows further right and down
 out vec2 uv;
 out vec3 facing;
 out vec3 level; // where the whole face, back or side looks, without its round rim
@@ -136,7 +136,7 @@ void main() {
   inSpace = world;
   facing = turned(normal);
   level = part == 2.0 ? facing : turned(vec3(0.0, 0.0, part == 0.0 ? 1.0 : -1.0));
-  onFace = p.xy;
+  onFace = p.xy - SHEAR * (abs(p.z) - (0.5 * THICK - BEVEL) * w) * vec2(part == 1.0 ? -1.0 : 1.0, 1.0);
   kind = part;
   opacity = state.x;
   selected = state.w;

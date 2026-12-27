@@ -33,7 +33,7 @@ import type { Back } from '../art/backs';
 import type { StoneSet } from '../game/types';
 import { K, RADIUS, RATIO, size as stoneSize } from './stone';
 import { blankFaces, drawBack, drawFaces, type Faces, type Pixels } from './stage/art';
-import { THICK, stoneGeometry } from './stage/geometry';
+import { BEVEL, THICK, stoneGeometry } from './stage/geometry';
 import { heightVertex, shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
 
 export { THICK };
@@ -133,6 +133,7 @@ function rgb(css: string, light = [1, 1, 1]): string {
 
 const defines = {
   THICK: float(THICK),
+  BEVEL: float(BEVEL),
   RATIO: float(RATIO),
   RADIUS: float(RADIUS),
   /** Shift on the screen and of the shadow, per px of height. */
