@@ -26,6 +26,14 @@ export function snap(px: number): number {
   return Math.round(px * devicePixelRatio) / devicePixelRatio;
 }
 
+/**
+ * The height of a stone's face and the visible edge of its side, in whole device pixels, as its width already is (see measure in table.ts).
+ * The browser draws the stone like that anyway, but cuts its shades at the exact size: a light line would stay between the layers.
+ */
+export function size(w: number): { height: number; edge: number } {
+  return { height: snap(RATIO * w), edge: snap(E * w) };
+}
+
 export function translate(left: number, top: number): string {
   return `translate(${left}px, ${top}px)`;
 }
@@ -108,7 +116,7 @@ export interface Rest extends Lying {
  */
 function outline(w: number, depth: number, less = 0): Shape {
   const r = Math.max(RADIUS * w - less, 0);
-  const h = RATIO * w;
+  const h = size(w).height;
   const points: Point[] = [];
   const arc = (x: number, y: number, from: number, to: number, shift: number) => {
     for (let a = from; a <= to; a += 22.5) {
@@ -123,6 +131,19 @@ function outline(w: number, depth: number, less = 0): Shape {
   arc(r, h - r, 90, 135, depth);
   arc(r, h - r, 135, 180, 0);
   return points;
+}
+
+/** The part of a convex shape where x - y is at least `from` and at most `to`. */
+function between(shape: Shape, from: number, to: number): Shape {
+  const cut = (points: Shape, inside: (p: Point) => number) =>
+    points.flatMap((p, i) => {
+      const q = points[(i + 1) % points.length];
+      const [a, b] = [inside(p), inside(q)];
+      const kept: Point[] = a >= 0 ? [p] : [];
+      if (a * b < 0) kept.push([p[0] + ((q[0] - p[0]) * a) / (a - b), p[1] + ((q[1] - p[1]) * a) / (a - b)]);
+      return kept;
+    });
+  return cut(cut(shape, ([x, y]) => x - y - from), ([x, y]) => to - x + y);
 }
 
 /** How far a stone lies right of and below another one, without the shift of their layers on the screen. */
@@ -249,7 +270,7 @@ const LIFTED = 2 / 3;
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
-  const [r, h, e] = [RADIUS * w, RATIO * w, E * w];
+  const [r, h, e] = [RADIUS * w, RATIO * w, size(w).edge];
   if (me) {
     const lifted = me.layer !== own.layer;
     const near = stones.filter((o) => o.layer === me.layer && Math.abs(o.left - me.left) < 3 * w && Math.abs(o.top - me.top) < 3 * h);
@@ -300,9 +321,9 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           if (here && next > 1) {
             if (bottom) band(at, into, edge, 0.7, true);
           } else if (step < 0 && out) {
-            // Where only the rounded corners of the two stones meet, most of the band falls in the gap between them: the right side needs as much as the bottom one.
-            const strong = bottom || (next < 0 && !level);
-            band(at, into, r * (strong ? 2.2 : 1.5), strong ? 0.95 : 0.6);
+            // Where only the rounded corners of the two stones meet, there is a gap between them: the shade starts at the edge of the side, and reaches a tenth of a stone.
+            if (next < 0 && !level && !lifted) band(at + into * 0.05 * w, into, 0.05 * w, 0.6);
+            else band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
           } else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
@@ -361,7 +382,7 @@ function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: re
 
 /**
  * Shades a stone beside its neighbours (.shade), where their own shadows do not reach it.
- * A resting stone: its side, in the corners with other piles (see shadesPile), and lighter and narrower where a stone meets it diagonally (see shadesCorner). A lifted stone gets lighter shades, as it is only half a layer up:
+ * A resting stone: its side, in the corners with other piles (see shadesPile), and narrower where a stone meets it diagonally (see shadesCorner). A lifted stone gets lighter shades, as it is only half a layer up:
  * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
  * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it, over the shades of its corners (see crease).
  * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
@@ -372,13 +393,13 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
     return;
   }
   const lifted = own.layer !== me.layer;
-  const [h, e, away] = [RATIO * w, E * w, 4 * w];
+  const [h, e, away] = [RATIO * w, size(w).edge, 4 * w];
   const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
   const [wide, faceClose, close] = [0.35, 0.45, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
   const shades = (o: Rest, layer: number) =>
     lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w) || shadesCorner(o, me, stones, w);
-  // At rest up to the middle of the pixel after the outline, or a light line would stay between the layers.
-  const side = [me.layer, path(outline(w, lifted ? e : e + 1.5)) + path(outline(w, 0))] as const;
+  // At rest with the outline, but no further: the layer below has its own shade from there on.
+  const side = [me.layer, path(outline(w, lifted ? e : e + 1)) + path(outline(w, 0))] as const;
   const drawn: { shadow: string; clip: string }[] = [];
   for (const [layer, clip] of lifted ? [[me.layer + 1, path(outline(w, e))] as const, side] : [side]) {
     const shadows: string[] = [];
@@ -388,7 +409,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
       const face = `${px(o.left - own.left + away)}px ${px(o.top - own.top)}px`;
       // A stone one layer above the pile throws its full shadow on the top stone, so it goes on like that below.
       if (!lifted && o.layer <= me.layer + me.pile && diagonal(o, me, w)) {
-        shadows.push(`${face} ${px(0.09 * w)}px ${px(0.04 * w)}px rgba(0, 0, 0, 0.45)`);
+        shadows.push(`${face} ${px(0.05 * w)}px ${px(0.03 * w)}px rgba(0, 0, 0, 0.7)`);
         continue;
       }
       const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
@@ -442,15 +463,30 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
     return;
   }
   const h = RATIO * w;
-  const far = E * w + SHADE_PX;
-  const [face, whole] = [outline(w, 0, 1.5), outline(w, E * w + 1, 1.5)];
+  const e = size(w).edge;
+  const far = e + SHADE_PX;
+  const [face, whole] = [outline(w, 0, 1.5), outline(w, e + 1, 1.5)];
   let path = '';
   for (const s of stones) {
     // A lifted stone lies one layer higher than its place: it also shades the stones beside it.
     if (s.stone === own.stone || s.layer < layer - 1 || s.layer >= own.layer) continue;
     const [dx, dy] = [s.left - own.left, s.top - own.top];
     if (Math.abs(dx) > w + far || Math.abs(dy) > h + far) continue;
-    path += `M${(s.pile > 0 || shadesPile(me, s, stones, w) ? face : whole).map(([x, y]) => `${px(x + dx)} ${px(y + dy)}`).join('L')}Z`;
+    const add = (shape: Shape) => {
+      if (shape.length > 0) path += `M${shape.map(([x, y]) => `${px(x + dx)} ${px(y + dy)}`).join('L')}Z`;
+    };
+    add(face);
+    if (s.pile > 0 || shadesPile(me, s, stones, w)) continue;
+    // In an inner corner, its side ends at the slant where that of the neighbouring pile starts, and that one gets no shadow.
+    let [from, to] = [-Infinity, Infinity];
+    const slant = w - 0.586 * RADIUS * w;
+    for (const n of stones) {
+      if (n.layer !== s.layer || n.pile === 0) continue;
+      const [nx, ny] = [n.left - s.left, n.top - s.top];
+      if (Math.abs(nx - w) < 1.5 && ny < h / 4 && ny > -h - 1.5) to = Math.min(to, nx - ny - h + w - slant);
+      if (Math.abs(ny - h) < 1.5 && nx < w / 4 && nx > -w - 1.5) from = Math.max(from, nx - ny + slant);
+    }
+    add(between(whole, from, to));
   }
   clipSoft(p.shadow, `path("${path}")`);
 }

@@ -3,7 +3,7 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
-import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, layer, shadeSides, snap, style, translate, uncut } from './stone';
+import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, layer, shadeSides, size, snap, style, translate, uncut } from './stone';
 
 export interface Table {
   /** Draws a state from scratch, without animation. With `flying`, flyIn() follows, which then draws the shades. */
@@ -321,7 +321,8 @@ export function measure(root: HTMLElement, deal: Pick<Deal, 'mode' | 'positions'
   // Classic has no holder: the board takes its place, from the top of the free area down.
   const byHeight = (band: number) => (classic ? (H - band - MARGIN) / bh : (H - band - GAP - MARGIN) / (RATIO + bh));
   const layout = (band: number): Geo => {
-    const w = Math.min(byWidth, byHeight(band));
+    // Whole device pixels, see size in stone.ts.
+    const w = Math.floor(Math.min(byWidth, byHeight(band)) * devicePixelRatio) / devicePixelRatio;
     const holderTop = snap(padT + band);
     const areaTop = classic ? padT + band : holderTop + RATIO * w + GAP;
     const areaH = padT + H - MARGIN - areaTop;
@@ -355,7 +356,7 @@ export function placeSlots(slots: readonly HTMLElement[], g: Geo) {
   slots.forEach((d, i) => {
     const { left, top } = holderPixel(g, i);
     d.style.width = `${g.w}px`;
-    d.style.height = `${RATIO * g.w}px`;
+    d.style.height = `${size(g.w).height}px`;
     d.style.transform = translate(left + E * g.w, top + E * g.w);
   });
 }
@@ -664,7 +665,7 @@ export function createTable(
     geo = g;
     diagonal = Math.hypot(root.clientWidth, root.clientHeight);
     const classic = next.deal.mode === 'classic';
-    root.style.setProperty('--edge', `${E * g.w}px`);
+    root.style.setProperty('--edge', `${size(g.w).edge}px`);
     root.style.setProperty('--stone', `${g.w}px`);
     root.style.setProperty('--dot', `${1 / devicePixelRatio}px`);
     positionSlots(g, classic);
@@ -759,7 +760,7 @@ export function createTable(
       const turned = p.el.dataset.side !== sp.side;
       p.el.dataset.side = sp.side;
       p.el.dataset.place = sp.place;
-      style(p, { width: `${g.w}px`, height: `${RATIO * g.w}px` });
+      style(p, { width: `${g.w}px`, height: `${size(g.w).height}px` });
       // Classic: a selected stone is lifted. It lifts before it flips, and an upside-down one comes down only after it has turned back.
       const lifted = sel === s;
       const lifting = lifted !== (wasSel === s);

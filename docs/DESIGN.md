@@ -201,7 +201,7 @@ From top to bottom:
   A side is shaded at the corners where it meets other stones of its layer, like ambient occlusion: narrow, starting softly and getting darker into the corner. It runs on over the sides below in a pile:
   - Next to a stone that lies level with it: a short shade along the slant of the side, from inside the rounded corner on, and 2 to 3px on the side of that next stone.
   - Where a stone sticks out at its left or upper end, two sides meet in an inner corner: both are darker there, the bottom side a bit more.
-  - Where two stones only meet diagonally: both sides at a lower right corner have a lighter shade from the other stone's edge on, about a tenth of a stone wide, on all layers of a pile. On the other diagonal, the sides of both stones are equally dark at the corner. Not where stones all round hide the corner.
+  - Where two stones only meet diagonally: both sides at a lower right corner have a dark shade from the other stone's edge on, less than a tenth of a stone wide, on all layers of a pile. On the other diagonal, the sides of both stones have one at the corner, equally dark, a tenth of a stone wide. Not where stones all round hide the corner.
   - The gaps between rounded corners are dark, also where a stone starts in the middle of a side. The shade fades out from there over the side.
   The bottom outline is a darker tone of the side's own colour.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
