@@ -103,7 +103,7 @@ test.describe('selection', () => {
     const shape = await snapshot(page);
     const start = await centre(stone(page, 2));
     const press = await pointerDown(page, start);
-    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (120 * i) / 6 });
     await press.up();
     await expect.poll(() => snapshot(page)).toEqual(shape);
     expect(await readGame(page)).toEqual(before);

@@ -284,6 +284,37 @@ test.describe('play on a hand-made board', () => {
     expect((await readGame(page))?.flipped).toBeNull();
   });
 
+  test('a short press that moves at most half a stone is a tap, a longer or a wider one a peek', async ({ page }) => {
+    await open(page, seedGame({ faces: [0, 1, 2, 3], spread: true }));
+    // Presses stone s, moves it by `way` stone widths, rests for `ms` and releases. Returns whether the stone moved before the release.
+    const press = async (s: number, way: number, ms: number) => {
+      const at = await centre(stone(page, s));
+      return page.evaluate(
+        async ({ s, at, way, ms }) => {
+          const root = document.querySelector<HTMLElement>('.table')!;
+          root.setPointerCapture = () => {};
+          const el = root.querySelector<HTMLElement>(`[data-stone="${s}"]`)!;
+          const before = el.style.transform;
+          const y = at.y - way * el.offsetWidth;
+          const fire = (type: string, clientY: number) =>
+            el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: at.x, clientY }));
+          fire('pointerdown', at.y);
+          fire('pointermove', y);
+          if (ms > 0) await new Promise((r) => setTimeout(r, ms));
+          const moved = el.style.transform !== before;
+          fire('pointerup', y);
+          return moved;
+        },
+        { s, at, way, ms },
+      );
+    };
+    expect(await press(1, 0.6, 0), 'wide').toBe(true);
+    expect(await press(2, 0.4, 250), 'long, though the finger rests').toBe(true);
+    expect((await readGame(page))?.holder).toEqual([]);
+    expect(await press(0, 0.4, 0), 'short').toBe(false);
+    expect((await readGame(page))?.holder).toEqual([0]);
+  });
+
   test('a second stone to the holder within 150 ms is ignored, one after 150 ms registers', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2, 3], spread: true }));
     const a = await centre(stone(page, 0));
@@ -836,7 +867,7 @@ test.describe('animations', () => {
     const target = stone(page, 1);
     const start = await centre(target);
     const press = await pointerDown(page, start);
-    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (60 * i) / 6 });
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (120 * i) / 6 });
     await press.up();
     const layers = () =>
       target.evaluate((el) => ({

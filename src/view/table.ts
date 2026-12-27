@@ -29,6 +29,9 @@ const GAP = 14;
 /** px at the top of the screen where the holder must not reach: 44 px menu button plus a gap. */
 const CORNER = 52;
 const PEEK_PX = 8;
+/** Up to this time and this way (in stone widths), a press that moves further than that is still a tap. */
+const DEAD_MS = 150;
+const DEAD_WAY = 0.5;
 /** Length of an animation in ms, unless it follows from the distance. */
 export const MS = 300;
 /** Most animations start fast and settle softly. */
@@ -147,7 +150,17 @@ interface Press {
   kind: 'board' | 'holder' | 'outside';
   stone: number;
   tappable: boolean;
+  /** When it began, as an event's timeStamp. */
+  since: number;
+  /** The way it has moved so far. */
+  dx: number;
+  dy: number;
+  /** It is a drag, and no longer a tap. */
   moved: boolean;
+  /** The drag has been drawn. */
+  peeked: boolean;
+  /** Ends the time in which it may still be a tap, also when the finger rests. */
+  timer: number;
 }
 
 function spotOf(state: GameState, s: number): Spot | null {
@@ -773,39 +786,63 @@ export function createTable(
     return moveMs;
   }
 
+  /** Follows a press to where it is at this time. Past the dead zone it becomes a drag. */
+  function follow(p: Press, x: number, y: number, time: number) {
+    p.dx = x - p.x;
+    p.dy = y - p.y;
+    const way = Math.hypot(p.dx, p.dy);
+    if (way >= PEEK_PX && (time - p.since >= DEAD_MS || way > DEAD_WAY * geo!.w)) p.moved = true;
+  }
+
+  /** Draws the stone of a drag where the finger is. */
+  function drawDrag(p: Press) {
+    if (!p.moved) return;
+    if (!p.peeked) {
+      p.peeked = true;
+      if (p.kind === 'board' && p.tappable) beginPeek(p.stone);
+    }
+    if (peek) style(peek.piece, { transform: translate(peek.left + p.dx, peek.top + p.dy) });
+  }
+
   root.addEventListener('pointerdown', (e) => {
     const state = shown;
     if (press || !state || e.button !== 0 || landing?.playState === 'running') return;
     const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-stone]') : null;
     const stone = target ? Number(target.dataset.stone) : -1;
     const board = target?.dataset.place === 'board';
-    press = {
+    const p: Press = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       kind: board ? 'board' : target ? 'holder' : 'outside',
       stone,
       tappable: board && canTap(state, stone),
+      since: e.timeStamp,
+      dx: 0,
+      dy: 0,
       moved: false,
+      peeked: false,
+      timer: window.setTimeout(() => {
+        follow(p, p.x + p.dx, p.y + p.dy, p.since + DEAD_MS);
+        drawDrag(p);
+      }, DEAD_MS),
     };
+    press = p;
     root.setPointerCapture(e.pointerId);
   });
 
   root.addEventListener('pointermove', (e) => {
     if (!press || e.pointerId !== press.id) return;
-    const dx = e.clientX - press.x;
-    const dy = e.clientY - press.y;
-    if (!press.moved && Math.hypot(dx, dy) >= PEEK_PX) {
-      press.moved = true;
-      if (press.kind === 'board' && press.tappable) beginPeek(press.stone);
-    }
-    if (peek) style(peek.piece, { transform: translate(peek.left + dx, peek.top + dy) });
+    follow(press, e.clientX, e.clientY, e.timeStamp);
+    drawDrag(press);
   });
 
   root.addEventListener('pointerup', (e) => {
     if (!press || e.pointerId !== press.id) return;
     const p = press;
     press = null;
+    clearTimeout(p.timer);
+    follow(p, e.clientX, e.clientY, e.timeStamp);
     if (peek) {
       endPeek(true);
       return;
@@ -817,6 +854,7 @@ export function createTable(
 
   root.addEventListener('pointercancel', (e) => {
     if (!press || e.pointerId !== press.id) return;
+    clearTimeout(press.timer);
     press = null;
     endPeek(true);
   });
