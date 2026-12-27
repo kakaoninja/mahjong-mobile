@@ -1026,6 +1026,17 @@ test('only stones that meet others of their layer have shaded corners, and the s
   expect((await shaded()).sort()).toEqual(['0', '1']);
 });
 
+test('where two stones meet diagonally, the lower right one shades all layers of the other, but not inside a block of four', async ({ page }) => {
+  // Two piles of two that meet diagonally, and a block of four.
+  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2, 3, 3], mode: 'classic' });
+  const piles = [[0, 0, 0], [1, 0, 0], [0, 2, 2], [1, 2, 2]] as const;
+  const block = [[0, 6, 0], [0, 8, 0], [0, 6, 2], [0, 8, 2]] as const;
+  await open(page, { ...row, deal: { ...row.deal, positions: [...piles, ...block] } });
+  await expect(liveStones(page)).toHaveCount(8);
+  const shaded = await liveStones(page).evaluateAll((els) => els.filter((el) => el.querySelector('.shade')).map((el) => (el as HTMLElement).dataset.stone));
+  expect(shaded.sort()).toEqual(['0', '1']);
+});
+
 test('a selected stone keeps the shades of its neighbours: the shadow of a higher one, a shade on its side, and shaded corners', async ({ page }) => {
   // A stone with a pile of two at its left, and one level with it in front.
   const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 2 });
@@ -1038,7 +1049,8 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
         .map((el) => [(el as HTMLElement).dataset.stone, el.querySelectorAll('.shade').length]),
     );
   const corners = () => page.locator('.table-host .stone[data-stone="2"] .body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage.split('linear-gradient').length - 1);
-  expect(await shades()).toEqual([['2', 2]]);
+  // The one in front also meets stone 0 diagonally, and shades it.
+  expect((await shades()).sort()).toEqual([['0', 1], ['2', 2]]);
   const lifted = await corners();
   expect(lifted).toBeGreaterThan(0);
   // Its neighbours reach only half way up its side, so the shades fade out there.
@@ -1047,7 +1059,7 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
   // Down again, it lies under the real shadow.
   await tap(page.locator('.table-host .stone[data-stone="2"]'));
   await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
-  expect(await shades()).toEqual([]);
+  expect(await shades()).toEqual([['0', 1]]);
   expect(await corners()).toBe(lifted);
   expect(await fade()).toBe('none');
 });

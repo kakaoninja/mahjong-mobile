@@ -162,6 +162,28 @@ function shadesPile(o: Lying, s: Rest, stones: readonly Lying[], w: number): boo
   return s.pile > 0 || (o.layer === s.layer && stones.some((under) => liesOn(s, under, w) && cornered(o, under, w)));
 }
 
+/** Whether a stone, of any layer, touches the lower right corner of another one with its upper left corner. */
+function diagonal(o: Lying, s: Lying, w: number): boolean {
+  const [dx, dy] = offset(o, s, w);
+  return Math.abs(dx - w) < 0.1 * w && Math.abs(dy - RATIO * w) < 0.1 * w;
+}
+
+/**
+ * Whether a stone shades both sides of `s` at its lower right corner, where the two meet diagonally. As in shadesPile, one stone shades all layers of a pile.
+ * Not where stones beside both sides hide the corner, and not where the soft shadow of a higher stone falls anyway.
+ */
+function shadesCorner(o: Lying, s: Rest, stones: readonly Lying[], w: number): boolean {
+  const highest = s.layer + s.pile + 1;
+  if (o.layer < s.layer || o.layer > highest || !diagonal(o, s, w) || (s.pile === 0 && o.layer === highest)) return false;
+  if (o.layer < highest && stones.some((higher) => higher.layer === o.layer + 1 && diagonal(higher, s, w))) return false;
+  const hidden = (x: number, y: number) =>
+    stones.some((n) => {
+      const [dx, dy] = offset(n, s, w);
+      return n.layer === s.layer && x > dx && x < dx + w && y > dy && y < dy + RATIO * w;
+    });
+  return !(hidden(1.25 * w, RATIO * w * 0.75) && hidden(0.75 * w, (RATIO + 0.25) * w));
+}
+
 /** For each stone, the height of the highest pile on top of it: 0 for a stone with nothing on it. */
 function piles(stones: readonly Lying[], w: number): number[] {
   const pile = stones.map(() => 0);
@@ -277,8 +299,11 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           // At the lower right corner, both sides are hidden: one band for the two.
           if (here && next > 1) {
             if (bottom) band(at, into, edge, 0.7, true);
-          } else if (step < 0 && out) band(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
-          else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
+          } else if (step < 0 && out) {
+            // Where only the rounded corners of the two stones meet, most of the band falls in the gap between them: the right side needs as much as the bottom one.
+            const strong = bottom || (next < 0 && !level);
+            band(at, into, r * (strong ? 2.2 : 1.5), strong ? 0.95 : 0.6);
+          } else if (level || next === 1) band(at, into, step > 0 ? r : 3, step > 0 ? 0.7 : 0.5);
         }
       }
     }
@@ -336,7 +361,7 @@ function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: re
 
 /**
  * Shades a stone beside its neighbours (.shade), where their own shadows do not reach it.
- * A resting stone in a pile: its side, in the corners with other piles (see shadesPile). A lifted stone gets lighter shades, as it is only half a layer up:
+ * A resting stone: its side, in the corners with other piles (see shadesPile), and lighter and narrower where a stone meets it diagonally (see shadesCorner). A lifted stone gets lighter shades, as it is only half a layer up:
  * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
  * - The stones of its own layer reach half way up its side. They shade the side along the line where they meet it, over the shades of its corners (see crease).
  * The shadow of a box is not drawn inside the box itself, so the box lies far to the left of the stone.
@@ -351,7 +376,7 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
   const path = (shape: Shape) => `M${shape.map(([x, y]) => `${px(x + away)} ${px(y)}`).join('L')}Z`;
   const [wide, faceClose, close] = [0.35, 0.45, 0.6].map((dark) => `rgba(0, 0, 0, ${px(dark * (lifted ? LIFTED : 1))})`);
   const shades = (o: Rest, layer: number) =>
-    lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w);
+    lifted ? o.layer === layer && Math.abs(o.left - me.left) <= w + e + SHADE_PX && Math.abs(o.top - me.top) <= h + e + SHADE_PX : shadesPile(o, me, stones, w) || shadesCorner(o, me, stones, w);
   // At rest up to the middle of the pixel after the outline, or a light line would stay between the layers.
   const side = [me.layer, path(outline(w, lifted ? e : e + 1.5)) + path(outline(w, 0))] as const;
   const drawn: { shadow: string; clip: string }[] = [];
@@ -361,6 +386,11 @@ function shadeOver(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones
       if (o.stone === me.stone || !shades(o, layer)) continue;
       // The face where it is on the screen, and the base as it lies beside the stone at rest: half a layer up, the stone still touches it.
       const face = `${px(o.left - own.left + away)}px ${px(o.top - own.top)}px`;
+      // A stone one layer above the pile throws its full shadow on the top stone, so it goes on like that below.
+      if (!lifted && o.layer <= me.layer + me.pile && diagonal(o, me, w)) {
+        shadows.push(`${face} ${px(0.09 * w)}px ${px(0.04 * w)}px rgba(0, 0, 0, 0.45)`);
+        continue;
+      }
       const base = `${px(o.left - me.left + e + away)}px ${px(o.top - me.top + e)}px`;
       shadows.push(`${face} 14px 3px ${wide}`, `${base} 14px 3px ${wide}`, `${face} 5px 1px ${faceClose}`, `${base} 5px 2px ${close}`);
     }
