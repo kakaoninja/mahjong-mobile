@@ -404,7 +404,9 @@ function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: re
   }
   const none = halves.every((share) => share === 0);
   put(p.el, '--climbs', none ? '' : "''");
-  put(p.shadow, '--rim', none ? '' : '32%');
+  // The outline goes on from the shade, but between two layers of a pile it stays as it is.
+  put(p.shadow, '--rim', halves[2] + halves[3] > 0 ? '32%' : '');
+  put(p.shadow, '--rim-right', halves[0] + halves[1] > 0 ? '43%' : '');
   if (none || halves.every((share) => share === 1)) {
     put(p.el, '--ground', '');
     return;

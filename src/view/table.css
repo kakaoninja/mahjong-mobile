@@ -129,7 +129,10 @@
 
 .tight::after {
   clip-path: var(--cut, none);
-  box-shadow: calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 var(--rim, 22%), var(--side));
+  /* The right one, over that all round. */
+  box-shadow:
+    calc(var(--edge, 3px) + 1px) var(--edge, 3px) 0 color-mix(in srgb, #000 var(--rim-right, 22%), var(--side)),
+    calc(var(--edge, 3px) + 1px) calc(var(--edge, 3px) + 1px) 0 color-mix(in srgb, #000 var(--rim, 22%), var(--side));
 }
 
 .body {
@@ -222,7 +225,9 @@
   z-index: 1;
   inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
   border-radius: 0 var(--slant) var(--radius) var(--slant);
+  /* The long right side is lighter than the short one. So that its edge stands out from the shadow beside it just as well, it gets as dark there over its last pixels (as does its outline, --rim-right). Shifted down, that leaves the short side as it is. */
   box-shadow:
+    inset -1px 2px 3px rgba(0, 0, 0, 0.2),
     inset calc(-2px * var(--climb) + 1.5px) calc(-2px * var(--climb) + 1.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
     inset calc(-3px * var(--climb) + 1.5px) calc(-3px * var(--climb) + 1.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
   clip-path: polygon(
