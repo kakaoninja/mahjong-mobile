@@ -345,14 +345,16 @@ void main() {
   if (depth > 2.0 * BEVEL || length(n.xy) < 0.001) return;
   float top = 1.0 - (inSpace.z + (depth + 0.5 * THICK) * w) / shadowTop;
   vec2 along = normalize(vec2(-n.y, n.x)) * w;
+  if (along.x + along.y > 0.0) along = -along; // to the left or up
   // Looks further and further to both sides along the rim, so that the groove fades out along the round corner of the stone on top.
   // But never past the corner of this stone: where both end together, the groove runs on round it.
   vec2 most = (vec2(0.5, 0.5 * RATIO) - 0.04) * w;
   vec2 from = inSpace.xy - middle;
   for (int i = 0; i < 4; i++) {
-    vec2 way = RADIUS * float(i) / 3.0 * along;
-    vec2 a = (middle + clamp(from + way, -most, most)) / heightSize;
-    vec2 b = (middle + clamp(from - way, -most, most)) / heightSize;
+    float part = float(i) / 3.0;
+    // At its left and upper end the open rim beside it is in full view, so there the groove ends sooner.
+    vec2 a = (middle + clamp(from + mix(0.02, 0.05, part) * along, -most, most)) / heightSize;
+    vec2 b = (middle + clamp(from - RADIUS * part * along, -most, most)) / heightSize;
     result.b += 0.25 * (1.0 - max(texture(tops, vec3(a, top)), texture(tops, vec3(b, top))));
   }
 }
