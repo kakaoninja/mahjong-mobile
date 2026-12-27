@@ -28,8 +28,7 @@ const MARGIN = 8;
 const GAP = 14;
 /** px at the top of the screen where the holder must not reach: 44 px menu button plus a gap. */
 const CORNER = 52;
-const PEEK_PX = 8;
-/** Up to this time and this way (in stone widths), a press that moves further than that is still a tap. */
+/** A press is a tap as long as it is shorter than this time and moves at most this way (in stone widths). Past either limit it becomes a drag. */
 const DEAD_MS = 150;
 const DEAD_WAY = 0.5;
 /** Length of an animation in ms, unless it follows from the distance. */
@@ -156,7 +155,7 @@ interface Press {
   dx: number;
   dy: number;
   /** It is a drag, and no longer a tap. */
-  moved: boolean;
+  dragged: boolean;
   /** The drag has been drawn. */
   peeked: boolean;
   /** Ends the time in which it may still be a tap, also when the finger rests. */
@@ -790,13 +789,12 @@ export function createTable(
   function follow(p: Press, x: number, y: number, time: number) {
     p.dx = x - p.x;
     p.dy = y - p.y;
-    const way = Math.hypot(p.dx, p.dy);
-    if (way >= PEEK_PX && (time - p.since >= DEAD_MS || way > DEAD_WAY * geo!.w)) p.moved = true;
+    if (time - p.since >= DEAD_MS || Math.hypot(p.dx, p.dy) > DEAD_WAY * measure(root, shown!.deal).w) p.dragged = true;
   }
 
   /** Draws the stone of a drag where the finger is. */
   function drawDrag(p: Press) {
-    if (!p.moved) return;
+    if (!p.dragged) return;
     if (!p.peeked) {
       p.peeked = true;
       if (p.kind === 'board' && p.tappable) beginPeek(p.stone);
@@ -820,7 +818,7 @@ export function createTable(
       since: e.timeStamp,
       dx: 0,
       dy: 0,
-      moved: false,
+      dragged: false,
       peeked: false,
       timer: window.setTimeout(() => {
         follow(p, p.x + p.dx, p.y + p.dy, p.since + DEAD_MS);
@@ -847,7 +845,7 @@ export function createTable(
       endPeek(true);
       return;
     }
-    if (p.moved) return;
+    if (p.dragged) return;
     if (p.kind === 'board') on.tapStone(p.stone, e.timeStamp);
     else on.tapOutside();
   });
