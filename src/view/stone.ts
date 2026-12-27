@@ -306,7 +306,6 @@ const edgeOf = (w: number) => RADIUS * w * 0.6;
 /**
  * A band along the slant through the points where x - y is `at`, like ambient occlusion: it starts softly `wide` px inside the side and gets steadily darker, up to as far behind the edge of the rounded corner.
  * `into` is 1 when x - y grows into the side, -1 when it shrinks. With `both`, it is darkest at `at` and fades to both sides.
- * On a lifted stone, a little of the part behind the corner shows too: it fades there as it does in front.
  */
 function band(w: number, at: number, into: number, wide: number, dark: number, both: boolean, lifted: boolean): string {
   const edge = edgeOf(w);
@@ -315,7 +314,7 @@ function band(w: number, at: number, into: number, wide: number, dark: number, b
   const [deep, long] = both ? [0, edge + wide] : [edge - wide, 2 * wide];
   const back = Math.min(-RADIUS * w, deep);
   const fade = [[1, 0], [0.65, 0.25], [0.35, 0.5], [0.12, 0.75], [0, 1]];
-  const behind = both || lifted ? fade.map(([share, s]) => stop(share, deep - long * s)).reverse() : [stop(0, back), stop(1, back)];
+  const behind = both ? fade.map(([share, s]) => stop(share, deep - long * s)).reverse() : [stop(0, back), stop(1, back)];
   const stops = [...behind, ...fade.map(([share, s]) => stop(share, deep + long * s))];
   return `linear-gradient(${into > 0 ? 45 : 225}deg, ${stops.join()})`;
 }
@@ -324,11 +323,11 @@ function band(w: number, at: number, into: number, wide: number, dark: number, b
  * Shades the corners of a stone's side (--crease), where it meets other stones of its layer. Each side is looked at in two halves, the length of the grid's steps.
  * At both ends of a half that shows, the next stone either lies level with this one or sticks out beside the side:
  * - level: the gap between the two rounded corners is dark, and so are the first 2 to 3 px of the side after it;
- * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more.
+ * - sticking out at the left or upper end: the two sides meet in an inner corner, and both are darker there, the bottom side more. With a third stone level in that corner, both get the shade of a level stone on top.
  * A stone that starts in the middle of a side shades it like a level one, from the gap at its rounded corner on.
  * A stone that only touches the lower right corner shades both sides from there on.
  * The shades are bands along the slant of the sides, so they run on down a pile by themselves. The shade is clipped to the side (--ring).
- * They lie on the same slant on a lifted stone, as it moves along it. The other stones reach only half way up its side, so there the shades end (--fade): they stay down where they are at rest, only lighter.
+ * They lie on the same slant on a lifted stone, as it moves along it. The other stones reach only half way up its side, so there the shades end: they stay down where they are at rest, only lighter.
  */
 function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
   const shades: string[] = [];
@@ -368,10 +367,13 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
           // At the lower right corner, both sides are hidden: one band for the two.
           if (here && next > 1) {
             if (bottom) add(at, into, edgeOf(w), 0.7, true);
+            // It also shows in the gap of an inner corner, as dark as the two sides that meet there.
+            if (bottom && level && !out) add(at, into, 2.4 * r, 0.3, true);
           } else if (step < 0 && out) {
             // Where only the rounded corners of the two stones meet, there is a gap between them: the shade starts at the edge of the side, and reaches a tenth of a stone.
             if (next < 0 && !level) add(at + into * 0.05 * w, into, 0.05 * w, 0.6);
             else add(at, into, r * (bottom ? 2.2 : 1.5), bottom ? 0.95 : 0.6);
+            if (level) add(at, into, r, 0.6);
           } else if (level || next === 1) add(at, into, step > 0 ? r : 3, step > 0 ? 0.6 : 0.5);
         }
       }
@@ -387,24 +389,11 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
     put(p.el, '--crease', '');
     return;
   }
-  put(p.el, '--fade', me && me.layer !== own.layer ? once(shared, 'fade', () => fadeAbove(w, me.left - own.left)) : '');
-  // The side: between the outline of the whole stone and that of the face.
+  // The side: between the outline of the whole stone and that of the face, on a lifted stone where the face lies at rest.
+  const up = me && me.layer !== own.layer ? me.left - own.left : 0;
   const ground = me && me.layer === own.layer ? groundOf(me, stones, w) : ALL_GROUND;
-  put(p.el, '--ring', once(shared, `ring ${ground}`, () => `path(evenodd, "${pathOf(whole(w, ground, 0.6))}${pathOf(outline(w, 0))}")`));
+  put(p.el, '--ring', once(shared, `ring ${ground} ${up}`, () => `path(evenodd, "${pathOf(whole(w, ground, 0.6))}${pathOf(outline(w, up))}")`));
   put(p.el, '--crease', shades.join());
-}
-
-/** A mask that hides what lies on a lifted stone's side above the outline its face has at rest, `up` px right and down of it now. Softly, or it would be a line along the side. */
-function fadeAbove(w: number, up: number): string {
-  const r = RADIUS * w;
-  const [x, y] = [w - r + up, RATIO * w - r + up];
-  const stops = `transparent ${px(r - 0.4 * up)}px, #000 ${px(r + 0.1 * up)}px`;
-  // Straight along the two sides, and round the corner between them.
-  return [
-    `linear-gradient(to right, ${stops}) ${px(x)}px 0 / 100% ${px(y)}px`,
-    `linear-gradient(to bottom, ${stops}) 0 ${px(y)}px / ${px(x)}px 100%`,
-    `radial-gradient(circle at 0 0, ${stops}) ${px(x)}px ${px(y)}px / 100% 100%`,
-  ].map((part) => `${part} no-repeat`).join();
 }
 
 const ALL_GROUND: readonly boolean[] = [true, true, true, true];
