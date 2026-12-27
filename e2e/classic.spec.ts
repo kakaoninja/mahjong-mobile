@@ -7,6 +7,7 @@ import {
   holderStones,
   isPhone,
   liveStones,
+  movements,
   open,
   pointerDown,
   readGame,
@@ -254,23 +255,11 @@ test.describe('layout', () => {
   });
 });
 
-/** Boxes of stones at the given times of their animations. The animations are paused here and set to each time. */
-function boxesAt(page: Page, stones: number[], times: number[]) {
-  return page.evaluate(
-    ({ stones, times }) => {
-      const els = stones.map((s) => document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`)!);
-      const anims = els.flatMap((el) => el.getAnimations());
-      for (const a of anims) a.pause();
-      return times.map((t) => {
-        for (const a of anims) a.currentTime = t;
-        return els.map((el) => {
-          const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height };
-        });
-      });
-    },
-    { stones, times },
-  );
+/** The faces of stones at the given times of the movements that `act` starts, with their heights in layers. */
+async function boxesAt(page: Page, stones: number[], times: number[], act: () => Promise<unknown>) {
+  const { width: w, height: h } = (await stone(page, stones[0]).boundingBox())!;
+  const frames = await (await movements(page, stones, act)).at(times);
+  return frames.map((poses) => poses.map(({ left, top, layer, bias }) => ({ x: left, y: top, w, h, layer, bias })));
 }
 
 /** Where the stones rest now. */
@@ -287,35 +276,25 @@ const RISE_MS = 200;
 const K = 0.09;
 
 test.describe('pair animation', () => {
-  test('a selected stone is over the layer above, but cut where its own layer hides it; a matched pair is whole and over its layer from the tap on', async ({ page }) => {
+  test('a selected stone lies half a layer higher; a matched pair flips there, then rises above all others', async ({ page }) => {
     await open(page, withPositions(classic({ faces: [5, 6, 5, 7], upsideDown: [2] }), [[0, 0, 0], [0, 2, 0], [0, 0, 4], [0, 2, 4]]));
-    const look = (s: number) =>
-      stone(page, s).evaluate((el) => {
-        const { m41: x, m42: y } = new DOMMatrixReadOnly((el as HTMLElement).style.transform);
-        return { x, y, w: (el as HTMLElement).offsetWidth, clip: getComputedStyle(el).clipPath, z: Number(getComputedStyle(el).zIndex) };
-      });
-    const rest = await look(0);
-    await tap(stone(page, 0));
+    const [rest] = await restingBoxes(page, [0]);
+    const select = await boxesAt(page, [0, 1], [0, 1000], () => tap(stone(page, 0)));
     await selected(page, 0);
-    const up = await look(0);
-    expect(up.z).toBe(rest.z + 1000);
-    expect(Math.abs(rest.x - up.x - (K / 2) * rest.w - 1)).toBeLessThan(1);
-    expect(Math.abs(rest.y - up.y - (K / 2) * rest.w - 1)).toBeLessThan(1);
-    expect(up.clip).toContain('path');
-    expect((await look(1)).clip).toBe('none');
-    await tap(stone(page, 2));
-    // At 0 ms the flip has not begun; at 150 ms it runs; at 350 ms the pair rises.
-    const over = await page.evaluate(() => {
-      const zs = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map((el) => Number(getComputedStyle(el).zIndex));
-      const all = document.getAnimations();
-      all.forEach((a) => a.pause());
-      return [0, 150, 350].map((ms) => {
-        all.forEach((a) => (a.currentTime = ms));
-        const whole = [...document.querySelectorAll('.stone.fading')].every((el) => getComputedStyle(el).clipPath === 'none');
-        return whole && Math.min(...zs('.stone.fading')) > Math.max(...zs('.stone[data-place]'));
-      });
-    });
-    expect(over).toEqual([true, true, true]);
+    expect(select.map(([own, other]) => [own.layer, other.layer])).toEqual([[0, 0], [0.5, 0]]);
+    await waitLanded(page);
+    const [up] = await restingBoxes(page, [0]);
+    expect(Math.abs(rest.x - up.x - (K / 2) * rest.w)).toBeLessThan(1);
+    expect(Math.abs(rest.y - up.y - (K / 2) * rest.w)).toBeLessThan(1);
+    // Stone 2 lifts for 100 ms and flips for 200 ms, then both rise for 200 ms.
+    const frames = await boxesAt(page, [0, 2], [0, 100, 200, 300, 500, 700], () => tap(stone(page, 2)));
+    [0.5, 0.5, 0.5, 0.5, 1, 1].forEach((layer, i) => expect(frames[i][0].layer).toBeCloseTo(layer, 5));
+    const other = frames.map(([, b]) => b.layer);
+    expect(other[0]).toBeCloseTo(0, 5);
+    expect(other[1], 'lifted before it flips').toBeCloseTo(0.5, 5);
+    expect(other[2], 'it hops while it turns').toBeGreaterThan(1.5);
+    expect(other[3]).toBeCloseTo(0.5, 5);
+    expect(other[4], 'both in one layer above the board').toBeCloseTo(1, 5);
   });
 
   test('a pair rises straight up-left by the same amount per layer, and both arrive together', async ({ page }) => {
@@ -323,11 +302,11 @@ test.describe('pair animation', () => {
     await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [1, 4, 0]]));
     // Stone 0 is selected first: it lifts half a layer, and the rise starts from there.
     await tap(stone(page, 0));
-    await expect.poll(() => stone(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0);
+    await waitLanded(page);
     const rest = await restingBoxes(page, [0, 1]);
-    await tap(stone(page, 1));
-    const [atStart, atArrival] = await boxesAt(page, [0, 1], [0, RISE_MS]);
+    const [atStart, atArrival] = await boxesAt(page, [0, 1], [0, RISE_MS], () => tap(stone(page, 1)));
     const w = rest[0].w;
+    expect(atArrival.map((b) => b.layer), 'both above the highest layer').toEqual([2, 2]);
     // Layers each stone rises from where it rests: stone 0 from half a layer up, stone 1 from its layer.
     const layersUp = [1.5, 1];
     for (const [i, layers] of layersUp.entries()) {
@@ -340,9 +319,8 @@ test.describe('pair animation', () => {
   test('side by side, the stones move apart first, then their long edges touch at the same height', async ({ page }) => {
     await open(page, classic({ faces: [5, 5] }));
     await tap(stone(page, 0));
-    await tap(stone(page, 1));
     const times = Array.from({ length: 201 }, (_, i) => i * 5);
-    const frames = await boxesAt(page, [0, 1], times);
+    const frames = await boxesAt(page, [0, 1], times, () => tap(stone(page, 1)));
     const gap = frames.map(([a, b]) => (b.x - (a.x + a.w)) / a.w);
     const offset = frames.map(([a, b]) => Math.abs(b.y - a.y));
     const apartWindow = times.flatMap((t, i) => (t > RISE_MS && t < RISE_MS + 200 ? [gap[i]] : []));
@@ -356,9 +334,8 @@ test.describe('pair animation', () => {
   test('one above the other, the stones touch with their short edges, at the same x', async ({ page }) => {
     await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [0, 0, 2]]));
     await tap(stone(page, 0));
-    await tap(stone(page, 1));
     const times = Array.from({ length: 201 }, (_, i) => i * 5);
-    const frames = await boxesAt(page, [0, 1], times);
+    const frames = await boxesAt(page, [0, 1], times, () => tap(stone(page, 1)));
     const gap = frames.map(([a, b]) => (b.y - (a.y + a.h)) / a.w);
     const side = frames.map(([a, b]) => Math.abs(b.x - a.x));
     const apartWindow = times.flatMap((t, i) => (t > RISE_MS && t < RISE_MS + 200 ? [gap[i]] : []));
@@ -372,9 +349,8 @@ test.describe('pair animation', () => {
     // Stone 0 is high and to the left, stone 1 low and to the right: the sideways way is the longer one, so they clank side by side.
     await open(page, withPositions(classic({ faces: [5, 5] }), [[0, 0, 0], [0, 8, 2]]));
     await tap(stone(page, 0));
-    await tap(stone(page, 1));
     const times = Array.from({ length: 201 }, (_, i) => i * 5);
-    const frames = await boxesAt(page, [0, 1], times);
+    const frames = await boxesAt(page, [0, 1], times, () => tap(stone(page, 1)));
     const gap = frames.map(([a, b]) => (b.x - (a.x + a.w)) / a.w);
     const contact = times.findIndex((t, i) => t > RISE_MS && gap[i] <= 0.02);
     expect(contact, 'they touch').toBeGreaterThan(-1);
@@ -401,10 +377,9 @@ test.describe('pair animation', () => {
       // Stones 2 and 3 keep the board, and so the stone size, the same for both pairs.
       await open(page, withPositions(classic({ faces: [5, 5, 6, 6] }), [[0, 0, 0], [0, distance, 0], [0, 0, 4], [0, 12, 4]]));
       await tap(stone(page, 0));
-      await expect.poll(() => stone(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0);
-      await tap(stone(page, 1));
+      await waitLanded(page);
       const times = Array.from({ length: 100 }, (_, i) => from + i * STEP);
-      const gaps = (await boxesAt(page, [0, 1], times)).map(([a, b]) => (b.x - a.x - a.w) / a.w);
+      const gaps = (await boxesAt(page, [0, 1], times, () => tap(stone(page, 1)))).map(([a, b]) => (b.x - a.x - a.w) / a.w);
       // The clank lies next to the smallest sampled gap, before or after it, so that sample is left out.
       const inFlight = gaps.slice(0, gaps.findIndex((g, i) => gaps[i + 1] > g));
       const speed = inFlight.slice(1).map((g, i) => ((inFlight[i] - g) / STEP) * 1000);

@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import type { GameState, Position } from '../src/game/types';
+import type { Pose } from '../src/view/stage';
 import { canTap, newGame as freshGame, tapStone } from '../src/game/rules';
 import {
   centre,
@@ -9,7 +11,9 @@ import {
   expect,
   glideMs,
   holderStones,
+  imageData,
   liveStones,
+  movements,
   open,
   openShelf,
   pointerDown,
@@ -17,8 +21,10 @@ import {
   readStats,
   seedGame,
   type Seed,
+  type TableElement,
   snapshot,
   statsWith,
+  stopClock,
   stone,
   tap,
   tapAt,
@@ -26,6 +32,17 @@ import {
   waitLanded,
   waitTapGap,
 } from './helpers';
+
+/** Where a stone on its way (its poses) lies over the face of a resting one, but not above it. Stone 0 is the one that moves. */
+function cuts(poses: Pose[], boxes: ({ x: number; y: number; width: number; height: number } | null)[], positions: readonly Position[]) {
+  return poses.flatMap((p, i) =>
+    boxes.flatMap((b, s) => {
+      if (s === 0 || !b) return [];
+      const [dx, dy] = [b.width - Math.abs(p.left - b.x), b.height - Math.abs(p.top - b.y)];
+      return dx > 1.5 && dy > 1.5 && p.layer <= positions[s][0] ? [`step ${i}: layer ${p.layer.toFixed(2)} over stone ${s} in layer ${positions[s][0]}`] : [];
+    }),
+  );
+}
 
 /** Taps a free stone into the holder. For an upside-down stone that takes two taps: flip, then move. */
 async function moveToHolder(page: import('@playwright/test').Page, s: number) {
@@ -146,35 +163,26 @@ test.describe('play on a hand-made board', () => {
     ['that matches the flipped stone', { faces: [5, 1, 5], upsideDown: [0], flipped: 0 }, 2, [0]],
   ] as const) {
     test(`a stone ${name} visibly glides up to the holder`, async ({ page }) => {
+      await page.clock.install();
       await open(page, seedGame({ ...seed, faces: [...seed.faces] } as Seed));
-      // Records the stone's place on every frame, from before the tap until well after the animation.
+      await waitLanded(page);
+      const el = page.locator(`.table-host [data-stone="${tapped}"]`);
       // It ends at its own open slot, one layer higher if it makes a pair, before it moves on to its partner.
-      const frames = page.evaluate(
-        ([s, slotNumbers, off]) =>
-          new Promise<{ start: number; end: number; ys: number[] }>((resolve) => {
-            const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
-            const rects = slotNumbers.map((i) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect());
-            const end = {
-              // The slot marks the stone's base, one stone edge right of and below its face.
-              x: rects.reduce((sum, r) => sum + r.x - r.width * off, 0) / rects.length,
-              y: rects.reduce((sum, r) => sum + r.y - r.width * off, 0) / rects.length,
-            };
-            const start = el.getBoundingClientRect().y;
-            const ys: number[] = [];
-            const step = () => {
-              const box = el.getBoundingClientRect();
-              if (el.isConnected && box.y !== start) {
-                ys.push(box.y);
-                if (Math.abs(box.x - end.x) < 1 && Math.abs(box.y - end.y) < 1) return resolve({ start, end: end.y, ys });
-              }
-              requestAnimationFrame(step);
-            };
-            requestAnimationFrame(step);
-          }),
-        [tapped, slots, name === 'with no partner' ? 0.09 : 0.18] as const,
-      );
-      await tap(page.locator(`.table-host [data-stone="${tapped}"]`));
-      const { start, end, ys } = await frames;
+      // The slot marks the stone's base, one stone edge right of and below its face.
+      const slot = (await page.locator(`.table-host .slot[data-slot="${slots[0]}"]`).boundingBox())!;
+      const off = slot.width * (name === 'with no partner' ? 0.09 : 0.18);
+      const [at, start, end] = [await centre(el), (await el.boundingBox())!.y, slot.y - off];
+      await stopClock(page);
+      await page.mouse.click(at.x, at.y);
+      // The stone's place on every frame until it is there.
+      const ys: number[] = [];
+      for (let frame = 0; frame < 60; frame++) {
+        await page.clock.runFor(16);
+        const box = (await el.boundingBox())!;
+        ys.push(box.y);
+        if (Math.abs(box.x - (slot.x - off)) < 1 && Math.abs(box.y - end) < 1) break;
+      }
+      expect(Math.abs(ys.at(-1)! - end), 'it arrives').toBeLessThan(1);
       const between = ys.filter((y) => y < start - 5 && y > end + 5);
       expect(between.length).toBeGreaterThanOrEqual(3);
     });
@@ -190,36 +198,28 @@ test.describe('play on a hand-made board', () => {
     test(`a pair in ${where} glides to its own slots, clanks together side by side, then bounces off while it fades`, async ({ page }) => {
       await open(page, seedGame({ faces: [5, 5, 6, 7], holder: [...holder] }));
       const glide = await glideMs(page, 1, holder.length, true);
-      await tap(page.locator('.table-host [data-stone="1"]'));
-      // Stops both stones at fixed times, so that the check does not depend on the frame rate.
-      const at = (ms: number) =>
-        page.evaluate(([ms, tappedSlot]) => {
-          const width = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().width;
-          // The slot marks the stone's base, one stone edge right of its face. The pair ends one layer higher, as far to the left again.
-          const slot = (i: number) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect().x - width * 0.18;
-          const slotTop = document.querySelector('[data-slot="0"]')!.getBoundingClientRect().y - width * 0.18;
-          const [partner, tapped] = [0, 1].map((s) => {
-            const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
-            for (const a of el.getAnimations()) {
-              a.pause();
-              a.currentTime = ms;
-            }
-            const { x, y } = el.getBoundingClientRect();
-            return { x, y, opacity: Number(getComputedStyle(el).opacity) };
-          });
-          return {
-            partnerOff: Math.abs(partner.x - slot(0)),
-            tappedOff: Math.abs(tapped.x - slot(tappedSlot)),
-            gap: (tapped.x - partner.x) / width - 1,
-            // How far the stones are below the raised layer, in stone widths.
-            low: [partner.y, tapped.y].map((y) => (y - slotTop) / width),
-            opacity: [partner.opacity, tapped.opacity],
-          };
-        }, [ms, holder.length] as const);
+      const { width, x: slotX, y: slotY } = (await page.locator('.table-host [data-slot="0"]').boundingBox())!;
+      const pitch = (await page.locator('.table-host [data-slot="1"]').boundingBox())!.x - slotX;
+      const pair = await movements(page, [0, 1], () => tap(page.locator('.table-host [data-stone="1"]')));
+      const at = async (ms: number) => {
+        const [[partner, tapped]] = await pair.at([ms]);
+        // The slot marks the stone's base, one stone edge right of its face. The pair ends one layer higher, as far to the left again.
+        const slot = (i: number) => slotX + i * pitch - width * 0.18;
+        return {
+          partnerOff: Math.abs(partner.left - slot(0)),
+          tappedOff: Math.abs(tapped.left - slot(holder.length)),
+          gap: (tapped.left - partner.left) / width - 1,
+          // How far the stones are below the raised layer, in stone widths.
+          low: [partner.top, tapped.top].map((y) => (y - (slotY - width * 0.18)) / width),
+          layer: [partner.layer, tapped.layer],
+          opacity: [partner.opacity, tapped.opacity],
+        };
+      };
       expect((await at(0)).low[0], 'the partner starts in the layer of the holder').toBeCloseTo(0.09, 2);
       expect((await at(glide / 2)).low[0], 'and rises during the glide').toBeCloseTo(0.045, 2);
       const own = await at(glide);
       for (const y of own.low) expect(y, 'both are one layer higher').toBeCloseTo(0, 2);
+      for (const z of own.layer) expect(z).toBeCloseTo(1, 5);
       expect(own.partnerOff).toBeLessThan(1);
       expect(own.tappedOff).toBeLessThan(1);
       const rested = await at(glide + 49);
@@ -316,10 +316,14 @@ test.describe('play on a hand-made board', () => {
   });
 
   test('a second stone to the holder within 150 ms is ignored, one after 150 ms registers', async ({ page }) => {
+    // The clock is stopped, so the second tap is certainly within the gap.
+    await page.clock.install();
     await open(page, seedGame({ faces: [0, 1, 2, 3], spread: true }));
+    await waitLanded(page);
     const a = await centre(stone(page, 0));
     const b = await centre(stone(page, 3));
-    // Raw taps, without the wait that tapAt does, so that the second one is within the gap.
+    await stopClock(page);
+    // Raw taps, without the wait that tapAt does, which would wait for the clock.
     if (isPhone()) {
       await page.touchscreen.tap(a.x, a.y);
       await page.touchscreen.tap(b.x, b.y);
@@ -335,7 +339,9 @@ test.describe('play on a hand-made board', () => {
     await expect(holderStones(page)).toHaveCount(1);
     expect((await readGame(page))?.holder).toEqual([0]);
 
-    await tapAt(page, b.x, b.y);
+    await page.clock.runFor(TAP_GAP_MS + 10);
+    if (isPhone()) await page.touchscreen.tap(b.x, b.y);
+    else await page.mouse.click(b.x, b.y);
     await expect(holderStones(page)).toHaveCount(2);
     expect((await readGame(page))?.holder).toEqual([0, 3]);
   });
@@ -400,6 +406,7 @@ test.describe('pairs, flips and results', () => {
     const seed = seedGame({ faces: [0, 1, 2, 3, 4], spread: true });
     await open(page, seed);
     const initial = await snapshot(page);
+    const deal = (await readGame(page))!.deal;
     const losingTaps = [0, 1, 2, 3];
     for (const s of losingTaps) await tap(stone(page, s));
     await expect(resultPanel(page).locator('.result-title')).toHaveText('Lost');
@@ -409,9 +416,9 @@ test.describe('pairs, flips and results', () => {
     await tryAgain(page).click();
     await expect(liveStones(page)).toHaveCount(5);
     await expect(resultPanel(page)).toHaveCount(0);
-    expect(await snapshot(page)).toEqual(initial);
-    expect((await readGame(page))?.holder).toEqual([]);
     await waitLanded(page);
+    expect(await snapshot(page)).toEqual(initial);
+    expect(await readGame(page)).toMatchObject({ holder: [], deal });
 
     // Playing the same deal the same way loses again, and that finished game counts too.
     for (const s of losingTaps) await tap(stone(page, s));
@@ -469,52 +476,6 @@ test.describe('pairs, flips and results', () => {
 });
 
 test.describe('start and end animation', () => {
-  test('stones do not shift when the fall begins', async ({ page }) => {
-    // Holds back the animations of the fall. startFall() then starts them, frozen at their first frame.
-    await page.addInitScript(() => {
-      const animate = Element.prototype.animate;
-      const held: (() => void)[] = [];
-      Element.prototype.animate = function (frames, options) {
-        const { duration, fill } = options as KeyframeAnimationOptions;
-        if (fill !== 'forwards' || duration !== 800) return animate.call(this, frames, options);
-        held.push(() => {
-          const a = animate.call(this, frames, { ...(options as KeyframeAnimationOptions), delay: 0 });
-          a.pause();
-          a.currentTime = 0;
-        });
-        return {} as Animation;
-      };
-      (window as unknown as { startFall(): number }).startFall = () => held.splice(0).map((start) => start()).length;
-    });
-    await open(page, seedGame({ faces: [0, 1, 2, 3, 4, 5, 6, 7], holder: [0, 1, 2] }));
-    await tap(stone(page, 3));
-    await expect(holderStones(page)).toHaveCount(4);
-    await waitLanded(page);
-    await page.addStyleTag({ content: '.result { display: none !important; }' });
-
-    const before = await page.screenshot();
-    expect(await page.evaluate(() => (window as unknown as { startFall(): number }).startFall())).toBe(8);
-    const after = await page.screenshot();
-    const largest = await page.evaluate(
-      async (shots) => {
-        const [a, b] = await Promise.all(
-          shots.map(async (shot) => {
-            const img = new Image();
-            img.src = `data:image/png;base64,${shot}`;
-            await img.decode();
-            const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d')!;
-            ctx.drawImage(img, 0, 0);
-            return ctx.getImageData(0, 0, img.width, img.height).data;
-          }),
-        );
-        return a.reduce((max, v, i) => Math.max(max, Math.abs(v - b[i])), 0);
-      },
-      [before.toString('base64'), after.toString('base64')],
-    );
-    // Rounding while blending may change a colour by a hair. A shift by a part of a pixel changes it by 30 and more.
-    expect(largest, 'largest change of a colour').toBeLessThan(8);
-  });
-
   test('stones fly in from off the screen in an order that never needs a blocked spot, and a reload shows them at once', async ({ page }) => {
     await openShelf(page);
     // Read in the same task as the click, before the first stone moves.
@@ -523,7 +484,9 @@ test.describe('start and end animation', () => {
       const delays: number[] = [];
       let visible = 0;
       for (const el of document.querySelectorAll<HTMLElement>('.table-host .stone')) {
-        delays[Number(el.dataset.stone)] = el.getAnimations()[0].effect!.getTiming().delay!;
+        const s = Number(el.dataset.stone);
+        // Every flight takes as long, so those that end later begin later.
+        delays[s] = document.querySelector<TableElement>('.table')!.motionOf(s).length;
         const box = el.getBoundingClientRect();
         if (box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight) visible++;
       }
@@ -539,34 +502,50 @@ test.describe('start and end animation', () => {
     }
     await page.reload();
     await expect(liveStones(page)).toHaveCount(144);
-    expect(await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getAnimations().length > 0).length)).toBe(0);
+    const lengths = await page.evaluate(() => {
+      const table = document.querySelector<TableElement>('.table')!;
+      return Array.from({ length: 144 }, (_, s) => table.motionOf(s).length);
+    });
+    expect(Math.max(...lengths)).toBe(0);
   });
 
   test('taps and drags do nothing until the last stone has landed', async ({ page }) => {
+    await page.clock.install();
     await openShelf(page);
+    await stopClock(page);
     await level(page, 'Easy').click();
     const game = (await readGame(page))!;
     const first = game.deal.solution[0];
     // Where the stone will lie, without its flight.
-    const at = await stone(page, first).evaluate((el) => {
-      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-      const root = document.querySelector('.table')!.getBoundingClientRect();
-      return { x: root.left + m.e + el.clientWidth / 2, y: root.top + m.f + el.clientHeight / 2 };
-    });
+    const at = await stone(page, first).evaluate((el, s) => {
+      const { left, top } = document.querySelector<TableElement>('.table')!.motionOf(s).at(1e6);
+      return { x: left + el.clientWidth / 2, y: top + el.clientHeight / 2 };
+    }, first);
+    const flight = () => stone(page, first).evaluate((_, s) => document.querySelector<TableElement>('.table')!.motionOf(s).now(), first);
+    // The flight begins as soon as the faces are drawn.
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(100);
+        return flight();
+      })
+      .toBeGreaterThan(0);
     for (let i = 0; i < 2; i++) {
-      await tapAt(page, at.x, at.y);
+      await page.clock.runFor(500);
+      if (isPhone()) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
       await drag(page, at, 40, 40);
     }
     // The checks above only count while stones still fly.
-    expect(await page.$$eval('.table-host .stone', (els) => els.some((el) => el.getAnimations().length > 0))).toBe(true);
+    await expect(page.locator('.table')).toHaveAttribute('data-moving');
     expect(await readGame(page)).toEqual(game);
+    await page.clock.resume();
     await waitLanded(page);
     await tap(stone(page, first));
     await expect.poll(() => readGame(page)).not.toEqual(game);
   });
 
   for (const kind of ['start', 'end'] as const) {
-    test(`in the ${kind} animation stones keep their z level`, async ({ page }) => {
+    test(`in the ${kind} animation stones stay in their layer and pass over the others of it`, async ({ page }) => {
       await openShelf(page);
       await level(page, 'Hard').click();
       await waitLanded(page);
@@ -586,24 +565,36 @@ test.describe('start and end animation', () => {
         await page.reload();
         await level(page, 'Hard').click();
       }
-      const seen = await page.evaluate(() => {
-        const stones = [...document.querySelectorAll<HTMLElement>('.table-host .stone')];
-        const all = document.getAnimations();
-        for (const a of all) a.pause();
-        const end = Math.max(...all.map((a) => Number(a.effect!.getComputedTiming().endTime)));
-        const z = () => stones.map((el) => getComputedStyle(el).zIndex).join();
-        const rest = stones.map((el) => el.style.zIndex).join();
-        let levels = true;
-        let moving = false;
-        for (let t = 0; t < end + 10; t += 10) {
-          for (const a of all) a.currentTime = t;
-          if (z() !== rest) levels = false;
-          if (stones.some((el) => getComputedStyle(el).translate !== 'none')) moving = true;
-        }
-        return { levels, moving };
-      });
-      expect(seen.moving).toBe(true);
-      expect(seen.levels, 'z levels as at rest').toBe(true);
+      const { positions } = (await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), 'mahjong.game') as GameState | null)?.deal ?? game.deal;
+      const seen = await page.evaluate(
+        ({ positions, kind }) => {
+          const table = document.querySelector<TableElement>('.table')!;
+          const w = document.querySelector<HTMLElement>('.table-host .stone')!.offsetWidth;
+          const stones = [...document.querySelectorAll<HTMLElement>('.table-host .stone[data-place="board"]')].map((el) => Number(el.dataset.stone));
+          const courses = stones.map((s) => table.motionOf(s));
+          const end = Math.max(...courses.map((c) => c.length));
+          const homes = courses.map((c) => c.at(kind === 'end' ? 0 : c.length));
+          const out = { below: 0, above: 0, cut: 0, moving: 0 };
+          for (let t = 0; t <= end; t += 20) {
+            const poses = courses.map((c) => c.at(t));
+            const away = poses.map((p, i) => Math.hypot(p.left - homes[i].left, p.top - homes[i].top));
+            poses.forEach((p, i) => {
+              const z = positions[stones[i]][0];
+              if (p.layer < z - 1e-9) out.below++;
+              if (p.layer >= z + 1) out.above++;
+              if (away[i] < 1) return;
+              out.moving++;
+              // Over a stone that lies in the same layer, it must be higher.
+              const over = poses.some((q, j) => away[j] === 0 && positions[stones[j]][0] === z && Math.abs(q.left - p.left) < w - 1 && Math.abs(q.top - p.top) < (4 / 3) * w - 1);
+              if (over && p.layer < z + 0.01) out.cut++;
+            });
+          }
+          return out;
+        },
+        { positions, kind },
+      );
+      expect(seen.moving).toBeGreaterThan(0);
+      expect(seen).toMatchObject({ below: 0, above: 0, cut: 0 });
     });
   }
 
@@ -611,20 +602,10 @@ test.describe('start and end animation', () => {
     await open(page, seedGame({ faces: [5, 1, 2, 5], upsideDown: [0], flipped: 0, spread: true }));
     const own = [await glideMs(page, 3, 0, true), await glideMs(page, 0, 1, true)];
     expect(Math.abs(own[0] - own[1])).toBeGreaterThan(10);
-    await tap(stone(page, 3));
-    const place = (ms: number) =>
-      page.evaluate((ms) => {
-        const slots = [0, 1].map((i) => document.querySelector(`[data-slot="${i}"]`)!.getBoundingClientRect());
-        return [3, 0].map((s, i) => {
-          const el = document.querySelector(`.table-host [data-stone="${s}"]`)!;
-          for (const a of el.getAnimations()) {
-            a.pause();
-            a.currentTime = ms;
-          }
-          const box = el.getBoundingClientRect();
-          return Math.hypot(box.x + 0.18 * box.width - slots[i].x, box.y + 0.18 * box.width - slots[i].y);
-        });
-      }, ms);
+    const slots = await Promise.all([0, 1].map((i) => page.locator(`.table-host [data-slot="${i}"]`).boundingBox()));
+    const pair = await movements(page, [3, 0], () => tap(stone(page, 3)));
+    const place = async (ms: number) =>
+      (await pair.at([ms]))[0].map(({ left, top }, i) => Math.hypot(left + 0.18 * slots[i]!.width - slots[i]!.x, top + 0.18 * slots[i]!.width - slots[i]!.y));
     const [near, far] = own[0] < own[1] ? [0, 1] : [1, 0];
     const first = await place(own[near]);
     expect(first[near]).toBeLessThan(1);
@@ -633,35 +614,36 @@ test.describe('start and end animation', () => {
   });
 
   test('a stone on its way to the holder does not stop when a pair is made', async ({ page }) => {
-    await open(page, seedGame({ faces: [5, 1, 2, 5], holder: [0], spread: true }));
-    await tap(stone(page, 1));
-    // Holds the glide halfway, so that it is certainly under way when the pair is tapped.
-    await stone(page, 1).evaluate((el) => {
-      for (const a of el.getAnimations()) {
-        a.pause();
-        a.currentTime = Number(a.effect!.getComputedTiming().duration) / 2;
-      }
-    });
-    await tap(stone(page, 3));
-    const delay = await stone(page, 1).evaluate((el) => el.getAnimations().map((a) => a.effect!.getComputedTiming().delay));
-    expect(delay).toEqual([0]);
+    // The clock is stopped, so that the glide is certainly under way when the pair is tapped, and past the gap between two taps.
+    await page.clock.install();
+    await open(page, seedGame({ faces: [5, 1, 2, 5, 3, 4, 6, 7], holder: [0], spread: true }));
+    await waitLanded(page);
+    const [a, b, glide] = [await centre(stone(page, 1)), await centre(stone(page, 3)), await glideMs(page, 1, 1)];
+    expect(glide).toBeGreaterThan(TAP_GAP_MS + 50);
+    await stopClock(page);
+    await page.mouse.click(a.x, a.y);
+    await page.clock.runFor(TAP_GAP_MS + 20);
+    const { lengths, at } = await movements(page, [1], () => page.mouse.click(b.x, b.y));
+    await expect(liveStones(page)).toHaveCount(6);
+    const xs = (await at(Array.from({ length: 21 }, (_, i) => (i / 20) * lengths[0]))).map(([p]) => Math.hypot(p.left, p.top));
+    const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
+    expect(Math.min(...steps), 'it moves all the time').toBeGreaterThan(0);
   });
 
-  test('a stone keeps one z level for its whole glide to the holder', async ({ page }) => {
-    await open(page, seedGame({ faces: [0, 1, 2], spread: true }));
-    await tap(stone(page, 0));
-    const levels = await stone(page, 0).evaluate(async (el) => {
-      const seen = new Set<number>();
-      const start = performance.now();
-      while (performance.now() - start < 400) {
-        seen.add(Number(getComputedStyle(el).zIndex));
-        await new Promise(requestAnimationFrame);
-      }
-      return [...seen];
-    });
-    // One level for the whole glide, above a stone in the highest layer of any board.
-    expect(levels).toHaveLength(1);
-    expect(levels[0]).toBeGreaterThan(6 * 1000);
+  test('a stone glides over all others to the holder and lands on the table', async ({ page }) => {
+    // Stone 0 lies on the table, right below piles of four layers. The other stones are there for the size of the board.
+    const pile = (x: number, y: number) => [0, 1, 2, 3].map((z): Position => [z, x, y]);
+    const positions: Position[] = [[0, 2, 6], ...pile(2, 4), ...pile(2, 2), ...pile(4, 2), ...pile(4, 4)];
+    const base = seedGame({ faces: positions.map((_, i) => i) });
+    await open(page, { ...base, deal: { ...base.deal, positions } });
+    const boxes = await Promise.all(positions.map((_, s) => stone(page, s).boundingBox()));
+    const { lengths, at } = await movements(page, [0], () => tap(stone(page, 0)));
+    const poses = (await at(Array.from({ length: 101 }, (_, i) => (i / 100) * lengths[0]))).map(([p]) => p);
+    expect(cuts(poses, boxes, positions)).toEqual([]);
+    expect(Math.max(...poses.map((p) => p.layer)), 'over the highest layer').toBeCloseTo(4, 1);
+    expect(poses.at(-1)!.layer, 'on the table').toBe(0);
+    // Smooth: no jump from one hundredth of the time (2 ms) to the next.
+    expect(Math.max(...poses.slice(1).map((p, i) => Math.abs(p.layer - poses[i].layer)))).toBeLessThan(0.7);
   });
 });
 
@@ -722,7 +704,7 @@ test.describe('menu', () => {
     const credits = page.getByRole('dialog', { name: 'Licences and credits' });
     await expect(dialog).toBeHidden();
     const creditLinks = credits.locator('.credits a');
-    await expect(creditLinks).toHaveCount(4);
+    await expect(creditLinks).toHaveCount(5);
     for (const link of await creditLinks.all()) {
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener');
@@ -786,106 +768,58 @@ test.describe('upside-down pairs', () => {
   });
 });
 
-/** Samples the 3D stone on every frame of its flip: its centre, and the width of the side that shows, in stone widths. */
-async function sampleFlip(page: Page, s: number, act: () => Promise<void>) {
-  const samples = page.evaluate(
-    (s) =>
-      new Promise<{ stone: [number, number][]; wall: number[] }>((resolve) => {
-        const out = { stone: [] as [number, number][], wall: [] as number[] };
-        const t0 = performance.now();
-        const step = () => {
-          const el = document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`);
-          const parts = el ? [...el.querySelectorAll('.lid, .wall')].map((x) => x.getBoundingClientRect()) : [];
-          if (el && parts.length > 0) {
-            const box = el.getBoundingClientRect();
-            const mid = (a: number[], b: number[]) => (Math.min(...a) + Math.max(...b)) / 2;
-            // Relative to the middle between face and back, half an edge (0.045 widths) right of and below the centre of the face.
-            out.stone.push([
-              mid(parts.map((r) => r.left), parts.map((r) => r.right)) - (box.x + box.width / 2 + 0.045 * box.width),
-              mid(parts.map((r) => r.top), parts.map((r) => r.bottom)) - (box.y + box.height / 2 + 0.045 * box.width),
-            ]);
-            out.wall.push(el.querySelector('.wall')!.getBoundingClientRect().width / box.width);
-          } else if (out.stone.length > 0) return resolve(out);
-          if (performance.now() - t0 > 2000) return resolve(out);
-          requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      }),
-    s,
-  );
-  await act();
-  return samples;
-}
-
-function checkFlip({ stone, wall }: Awaited<ReturnType<typeof sampleFlip>>) {
-  expect(stone.length, 'frames sampled during the flip').toBeGreaterThanOrEqual(5);
-  for (const [x, y] of stone) expect(Math.hypot(x, y), 'the stone turns around its centre').toBeLessThan(1);
-  expect(Math.max(...wall), 'the side shows').toBeGreaterThan(0.15);
-  expect(Math.max(...wall), 'but stays slim').toBeLessThan(0.3);
+/** Follows a stone that turns over at once, for 200 ms. */
+async function checkFlip(page: Page, s: number, act: () => Promise<unknown>) {
+  const { at } = await movements(page, [s], act);
+  const poses = (await at(Array.from({ length: 21 }, (_, i) => i * 10))).map(([p]) => p);
+  for (const { left, top } of poses) expect([left, top], 'the middle of the stone stays where it is').toEqual([poses[0].left, poses[0].top]);
+  expect(Math.cos(poses[0].turn), 'first the back').toBeCloseTo(-1, 5);
+  expect(Math.cos(poses[20].turn), 'then the face').toBeCloseTo(1, 5);
+  expect(Math.min(...poses.map((p) => Math.abs(Math.cos(p.turn)))), 'and the side in between').toBeLessThan(0.25);
+  for (const { layer, turn } of poses) {
+    // Half the thickness lies below the middle of a lying stone, half the width below that of an upright one. 0.25 is the thickness.
+    const lowest = (layer + 0.5) * 0.25 - Math.abs(Math.sin(turn)) / 2 - (Math.abs(Math.cos(turn)) * 0.25) / 2;
+    expect(lowest, 'it does not cut into what is below').toBeGreaterThan(-1e-6);
+  }
 }
 
 test.describe('animations', () => {
   test('a flipping stone turns around its centre and shows its side', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 5, 6], upsideDown: [1], spread: true }));
-    const samples = await sampleFlip(page, 1, () => tap(stone(page, 1)));
+    await checkFlip(page, 1, () => tap(stone(page, 1)));
     await expect(stone(page, 1)).toHaveAttribute('data-side', 'face');
-    checkFlip(samples);
   });
 
   test('a stone flipped as part of a pair turns around its centre and shows its side', async ({ page }) => {
     await open(page, seedGame({ faces: [5, 5, 6], holder: [0], upsideDown: [1], spread: true }));
-    const samples = await sampleFlip(page, 1, () => tap(stone(page, 1)));
+    await checkFlip(page, 1, () => tap(stone(page, 1)));
     await expect(liveStones(page)).toHaveCount(1);
-    checkFlip(samples);
   });
 
-  test('a released stone glides back over all others, then has its normal z-index again', async ({ page }) => {
-    await open(page, seedGame({ faces: [0, 1, 2, 3, 4], spread: true }));
-    // Stone 1 sits at x = 4 on the bottom layer, so its normal z-index is 4.
-    const target = stone(page, 1);
-    const start = await centre(target);
+  test('a released stone glides back over all others and is in its layer as soon as it is in its place', async ({ page }) => {
+    // Stone 0 lies on the table with piles to its left and above it. It is dragged over them.
+    const pile = (x: number, y: number) => [0, 1, 2].map((z): Position => [z, x, y]);
+    const positions: Position[] = [[0, 4, 4], ...pile(2, 4), ...pile(4, 2), ...pile(2, 2)];
+    const base = seedGame({ faces: positions.map((_, i) => i) });
+    await open(page, { ...base, deal: { ...base.deal, positions } });
+    await waitLanded(page);
+    const boxes = await Promise.all(positions.map((_, s) => stone(page, s).boundingBox()));
+    const start = await centre(stone(page, 0));
     const press = await pointerDown(page, start);
-    for (let i = 1; i <= 6; i++) await press.move({ x: start.x, y: start.y - (120 * i) / 6 });
-    await press.up();
-    const layers = () =>
-      target.evaluate((el) => ({
-        z: Number(getComputedStyle(el).zIndex),
-        others: Math.max(...[...document.querySelectorAll('.stone[data-place]')].filter((o) => o !== el).map((o) => Number(getComputedStyle(o).zIndex))),
-        gliding: el.getAnimations().some((a) => a instanceof CSSTransition),
-      }));
-    const during = await layers();
-    expect(during.gliding, 'the glide is still running').toBe(true);
-    expect(during.z).toBeGreaterThan(during.others);
-    await expect.poll(layers).toMatchObject({ z: 4, gliding: false });
-  });
+    const way = 1.2 * boxes[0]!.width;
+    for (let i = 1; i <= 6; i++) await press.move({ x: start.x - (way * i) / 6, y: start.y - (way * i) / 6 });
+    const pose = () => page.evaluate(() => document.querySelector<TableElement>('.table')!.motionOf(0).at(1e6));
+    await expect.poll(async () => (await pose()).left).toBeCloseTo(boxes[0]!.x - way, 0);
+    expect((await pose()).layer, 'under the finger it lies above all others').toBe(3);
 
-  test('a released stone is back in its layer by the time it is in its place', async ({ page }) => {
-    await open(page, seedGame({ faces: [0, 1, 2, 3, 4], spread: true }));
-    const target = stone(page, 1);
-    const start = await centre(target);
-    const press = await pointerDown(page, start);
-    await press.move({ x: start.x, y: start.y - 30 });
-    await press.move({ x: start.x, y: start.y - 60 });
-    await expect.poll(async () => Math.abs((await centre(target)).y - (start.y - 60))).toBeLessThan(1);
-    const frames = target.evaluate(
-      (el) =>
-        new Promise<{ y: number; raised: boolean }[]>((done) => {
-          const seen: { y: number; raised: boolean }[] = [];
-          const look = () => {
-            seen.push({ y: el.getBoundingClientRect().y, raised: getComputedStyle(el).zIndex !== '4' });
-            const still = seen.slice(-10);
-            if (still.length === 10 && still.every((f) => !f.raised && f.y === still[0].y)) done(seen);
-            else requestAnimationFrame(look);
-          };
-          look();
-        }),
-    );
-    await press.up();
-    const seen = await frames;
-    const inPlace = seen.map((f) => Math.abs(f.y - seen[seen.length - 1].y) < 1);
-    expect(seen[1].raised && !inPlace[1], 'it glides above the others first').toBe(true);
-    // This looks before the app does in the same frame, so it may see the stone raised once more.
-    expect(seen.filter((f, i) => f.raised && inPlace[i]).length, 'frames in its place, but still raised').toBeLessThanOrEqual(1);
+    const { lengths, at } = await movements(page, [0], press.up);
+    const poses = (await at(Array.from({ length: Math.ceil(lengths[0]) + 1 }, (_, ms) => ms))).map(([p]) => p);
+    expect(cuts(poses, boxes, positions)).toEqual([]);
+    const off = poses.map((p) => Math.hypot(p.left - boxes[0]!.x, p.top - boxes[0]!.y));
+    expect(off[0]).toBeGreaterThan(way);
+    expect(Math.min(...poses.filter((_, ms) => off[ms] > 0.5 * way).map((p) => p.layer))).toBeGreaterThanOrEqual(2.9);
+    expect(Math.max(...poses.filter((_, ms) => off[ms] < 1).map((p) => p.layer)), 'height of the last px').toBeLessThan(1);
+    expect(poses.at(-1)).toMatchObject({ layer: 0, bias: 0 });
   });
 
   test('after a pair is gone, nothing of it stays on the table', async ({ page }) => {
@@ -895,6 +829,29 @@ test.describe('animations', () => {
     await expect(holderStones(page)).toHaveCount(0);
     await expect(page.locator('.stone.fading')).toHaveCount(0);
     await expect(page.locator('.table-host .stone')).toHaveCount(1);
+  });
+});
+
+test.describe('light', () => {
+  test('an upper stone shades the face right of and below it, and no other part', async ({ page }) => {
+    // White dragons: blank faces. Four stones on the table, one in the layer above, over the upper left one.
+    const positions: Position[] = [[1, 0, 0], [0, 0, 0], [0, 2, 0], [0, 0, 2], [0, 2, 2]];
+    const base = seedGame({ faces: [31, 31, 31, 31, 0] });
+    await open(page, { ...base, deal: { ...base.deal, positions } });
+    await waitLanded(page);
+    const shot = await imageData(page, await page.screenshot());
+    const scale = shot.width / page.viewportSize()!.width;
+    /** Brightness of a face at a point, in stone widths from its upper left corner. */
+    const light = async (s: number, x: number, y: number) => {
+      const b = (await stone(page, s).boundingBox())!;
+      const at = (Math.round((b.y + y * b.width) * scale) * shot.width + Math.round((b.x + x * b.width) * scale)) * 4;
+      return shot.data[at] + shot.data[at + 1] + shot.data[at + 2];
+    };
+    const open3 = [await light(0, 0.5, 0.6), await light(0, 0.9, 1.2), await light(2, 0.6, 0.7), await light(2, 0.9, 1.2), await light(3, 0.5, 0.7), await light(3, 0.9, 1.2)];
+    expect(Math.max(...open3) - Math.min(...open3), 'faces in the light all look the same').toBeLessThan(6);
+    // The upper stone's side reaches just to the edge of its neighbours. The shadow lies beside it.
+    expect(await light(2, 0.04, 0.8), 'right of it').toBeLessThan(open3[0] - 40);
+    expect(await light(3, 0.6, 0.04), 'below it').toBeLessThan(open3[0] - 40);
   });
 });
 

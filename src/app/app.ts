@@ -21,6 +21,10 @@ function applyHighlight(el: HTMLElement, settings: Settings): void {
 }
 
 export function startApp(app: HTMLElement): void {
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    app.textContent = 'This game needs WebGL 2, which is not available in this browser.';
+    return;
+  }
   const find = <T extends Element>(selector: string) => app.querySelector<T>(selector)!;
   const tableHost = find<HTMLElement>('.table-host');
   const choice = find<HTMLElement>('.choice');
@@ -42,6 +46,7 @@ export function startApp(app: HTMLElement): void {
     saveSetting(store, key, value);
     applyLook(app, settings);
     applyHighlight(app, settings);
+    table.setLook(settings);
     start.sync(settings);
     for (const theme of themes) theme.sync(settings);
     // A new mode has other room for the stones, so they are scattered again.
@@ -71,6 +76,7 @@ export function startApp(app: HTMLElement): void {
       if (game) move(rules.tapOutside(game));
     },
   });
+  table.setLook(settings);
   const menuButton = find<HTMLButtonElement>('.menu-button');
   const dialog = find<HTMLDialogElement>('dialog');
   const openMenu = createMenu(dialog, store, () => {

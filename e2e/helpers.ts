@@ -1,5 +1,6 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import type { Count, Stats } from '../src/app/storage';
+import type { Pose } from '../src/view/stage';
 import { LEVELS, type GameState, type Level, type Mode, type StoneSet } from '../src/game/types';
 
 export const GAME_KEY = 'mahjong.game';
@@ -142,12 +143,56 @@ export const glideMs = (page: Page, s: number, slot: number, paired = false) =>
     [s, slot, paired] as const,
   );
 
-/** Waits until every stone of a new game has landed. The table ignores input until then. */
+/** Stops the clock of the page: time then only passes with `page.clock.runFor`, frame by frame. Needs `page.clock.install()` before the app opens. */
+export async function stopClock(page: Page) {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+}
+
+/** Waits until nothing moves on the table, so also until every stone of a new game has landed. The table ignores input until then. */
 export async function waitLanded(page: Page) {
-  await page.waitForFunction(() => {
-    const stones = [...document.querySelectorAll('.table-host .stone')];
-    return stones.length > 0 && stones.every((el) => el.getAnimations().length === 0);
-  });
+  await page.waitForFunction(() => document.querySelector('.table-host .stone') && !document.querySelector('.table[data-moving]'));
+}
+
+/** The movement of a stone, as the table tells it to tests. Times are in ms from the first frame of the movement. */
+export interface Course {
+  readonly length: number;
+  now(): number;
+  at(ms: number): Pose;
+}
+export type TableElement = HTMLElement & { motionOf(stone: number): Course };
+
+/** Acts, and keeps the movements that the next pointer release starts on these stones. They can then be read at any time of theirs, however slow the browser is. */
+export async function movements(page: Page, stones: number[], act: () => Promise<unknown>) {
+  await page.evaluate((stones) => {
+    const w = window as unknown as { courses: Course[] };
+    const table = document.querySelector<TableElement>('.table')!;
+    // The table handles the release first, further down the tree.
+    addEventListener('pointerup', () => (w.courses = stones.map((s) => table.motionOf(s))), { once: true });
+  }, stones);
+  await act();
+  const lengths = await page.evaluate(() => (window as unknown as { courses: Course[] }).courses.map((c) => c.length));
+  return {
+    lengths,
+    /** The poses of all these stones at each time: [time][stone]. */
+    at: (times: number[]) =>
+      page.evaluate((times) => times.map((ms) => (window as unknown as { courses: Course[] }).courses.map((c) => c.at(ms))), times),
+  };
+}
+
+/** The pixels of a screenshot, as RGBA. */
+export async function imageData(page: Page, shot: Buffer): Promise<{ width: number; height: number; data: Uint8Array }> {
+  const { width, height, data } = await page.evaluate(async (shot) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height).getContext('2d')!;
+    c.drawImage(img, 0, 0);
+    const bytes = c.getImageData(0, 0, img.width, img.height).data;
+    let data = '';
+    for (let i = 0; i < bytes.length; i += 8192) data += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return { width: img.width, height: img.height, data: btoa(data) };
+  }, shot.toString('base64'));
+  return { width, height, data: new Uint8Array(Buffer.from(data, 'base64')) };
 }
 
 /** Taps an element the way the project's input works: touch on phone, mouse on desktop. */
@@ -213,7 +258,7 @@ export async function drag(page: Page, from: { x: number; y: number }, dx: numbe
   await press.up();
 }
 
-/** Shape of every live stone: place, side, transform and face. Compare two of these to see if a board is the same. */
+/** Shape of every live stone: place, side and transform. Compare two of these to see if a board is the same. */
 export const snapshot = (page: Page) =>
   page.$$eval('.table-host .stone[data-place]', (els) =>
     els
@@ -222,7 +267,6 @@ export const snapshot = (page: Page) =>
         place: el.getAttribute('data-place'),
         side: el.getAttribute('data-side'),
         transform: (el as HTMLElement).style.transform,
-        face: el.querySelector('img')?.getAttribute('src') ?? null,
       }))
       .sort((a, b) => a.stone - b.stone),
   );

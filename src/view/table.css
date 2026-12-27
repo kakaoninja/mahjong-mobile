@@ -27,13 +27,19 @@
   pointer-events: none;
 }
 
+/* The stones are drawn here. The hit areas over it are not painted. */
+.table > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
 .stone {
   position: absolute;
   left: 0;
   top: 0;
   --side: #b7a77f;
-  /* A stone always has a layer of its own. If it only got it with an animation, it would shift by a part of a pixel when that starts or ends. */
-  will-change: transform, translate;
 }
 
 .body {
@@ -76,57 +82,7 @@
   display: none;
 }
 
-.solid,
-.turn {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
-/* The 3D stone of a flip. It is convex, so it is enough to hide the planes that face away. */
-.lid,
-.wall {
-  position: absolute;
-  backface-visibility: hidden;
-}
-
-.lid {
-  inset: 0;
-  border-radius: var(--radius);
-  background: #f6f0de;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-}
-
-/* Without padding the back fills the stone: no ivory may show at its rounded corners. */
-[data-padding='off'] .lid-back {
-  background: none;
-}
-
-.wall {
-  left: 50%;
-  top: 50%;
-  background: var(--side);
-}
-
-.body:has(+ .solid) {
-  visibility: hidden;
-}
-
-/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed. Only with the selection highlight on (the app's data-highlight); off, a selected stone only lifts. */
-[data-highlight='on'] .stone[data-selected] {
-  --side: #b47f22;
-}
-
-[data-highlight='on'] .stone[data-selected] .body::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  border: 3px solid #f2b63c;
-  border-radius: var(--radius);
-  pointer-events: none;
-}
-
+/* A leaving stone lets taps through to those below. */
 .fading {
   pointer-events: none;
 }

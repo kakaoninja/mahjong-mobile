@@ -1,7 +1,7 @@
 import { matches } from '../src/game/faces';
 import { canTap } from '../src/game/rules';
 import type { GameState } from '../src/game/types';
-import { centre, emptyPoint, expect, glideMs, openShelf, pointerDown, readGame, stone, tap, tapAt, test, waitLanded } from './helpers';
+import { centre, emptyPoint, expect, glideMs, openShelf, pointerDown, readGame, stone, tap, tapAt, test, waitLanded, type TableElement } from './helpers';
 import type { Page } from '@playwright/test';
 
 /** The way back from a peek (at most, see wayBack) and a flip last this long, in ms. The way back eases out, a flip more gently; a glide to the holder eases in and out. */
@@ -49,49 +49,40 @@ function wayBack(way: number): { ms: number; curve: Curve } {
 type Kind = 'place' | 'turn' | 'pair';
 
 interface Track {
-  /** Animations of the stone right after the release. */
-  anims: { duration: number; end: number; playbackRate: number }[];
-  /** Real ms from the release until the animations were over. */
+  /** Nominal length of the movement that the release starts, in ms. */
+  length: number;
+  /** Real ms from the release until it was over. */
   wall: number;
   from: number[];
   to: number[];
-  /** On each drawn frame: the animation's own time in ms, and where the stone is. */
+  /** On each drawn frame: the movement's own time in ms, and where the stone is. */
   samples: { time: number; at: number[] }[];
 }
 
-/** Waits for the next pointer release, then follows the animations it starts on one stone until they are over. */
+/** Waits for the next pointer release, then follows the movement it starts on one stone until it is over. */
 async function track(page: Page, s: number, kind: Kind, act: () => Promise<unknown>): Promise<Track> {
   const armed = await page.evaluateHandle(
     ([s, kind]) => {
+      const table = document.querySelector<TableElement>('.table')!;
       const el = document.querySelector<HTMLElement>(`.table-host .stone[data-stone="${s}"][data-place]`)!;
-      const read = () => {
-        if (kind === 'turn') {
-          const turn = el.querySelector('.turn');
-          return [turn ? (Math.acos(new DOMMatrix(getComputedStyle(turn).transform).m11) * 180) / Math.PI : NaN, 0];
-        }
-        const r = el.getBoundingClientRect();
-        return [r.x, r.y];
-      };
       const done = new Promise<Track>((resolve) => {
-        // The table handles the release first, further down the tree. Then its animations exist.
+        // The table handles the release first, further down the tree. Then the movement exists.
         const onUp = () => {
           const up = performance.now();
-          const all = el.getAnimations({ subtree: true });
-          const timing = (a: Animation) => (a.effect as KeyframeEffect).getComputedTiming();
-          const anims = all.map((a) => ({
-            duration: Number(timing(a).duration),
-            end: Number(timing(a).endTime),
-            playbackRate: a.playbackRate,
-          }));
+          const course = table.motionOf(s);
+          const read = () => {
+            if (kind === 'turn') return [(course.at(course.now()).turn * 180) / Math.PI, 0];
+            const r = el.getBoundingClientRect();
+            return [r.x, r.y];
+          };
           const from = read();
           const samples: Track['samples'] = [];
           const step = () => {
-            const time = Number(all[0]?.currentTime ?? 0);
-            const running = all.some((a) => a.playState === 'running');
-            if (running && el.isConnected) {
+            const time = course.now();
+            if (time < course.length && el.isConnected) {
               samples.push({ time, at: read() });
               requestAnimationFrame(step);
-            } else resolve({ anims, wall: performance.now() - up, from, to: kind === 'turn' ? [180 - from[0], 0] : read(), samples });
+            } else resolve({ length: course.length, wall: performance.now() - up, from, to: kind === 'turn' ? [from[0] + 180, 0] : read(), samples });
           };
           requestAnimationFrame(step);
         };
@@ -106,9 +97,7 @@ async function track(page: Page, s: number, kind: Kind, act: () => Promise<unkno
 }
 
 function check(step: string, t: Track, ms: number, kind: Kind, curve: Curve) {
-  expect(t.anims.length, `${step}: animations started by the release`).toBeGreaterThan(0);
-  for (const a of t.anims) expect(a.playbackRate, `${step}: playback rate`).toBe(1);
-  expect(Math.max(...t.anims.map((a) => a.end)), `${step}: nominal length`).toBeCloseTo(ms, 0);
+  expect(t.length, `${step}: nominal length`).toBeCloseTo(ms, 0);
   expect(t.wall, `${step}: real length`).toBeGreaterThan(ms * EARLIEST);
   if (kind === 'pair') return;
   const [dx, dy] = [t.to[0] - t.from[0], t.to[1] - t.from[1]];
@@ -120,32 +109,22 @@ function check(step: string, t: Track, ms: number, kind: Kind, curve: Curve) {
   }
 }
 
-/**
- * The speed of the browser's animation clock against real time, and the length of the fly-in.
- * The fly-in lasts over 2 s, so a late frame at either end changes the result by a few percent only.
- */
+/** The speed of the movements against real time, and the length of the fly-in. It lasts over 2 s, so a late frame at either end changes the result by a few percent only. */
 const measureFlyIn = (page: Page) =>
   page.evaluate(async () => {
-    const timing = (a: Animation) => (a.effect as KeyframeEffect).getComputedTiming();
-    const all = [...document.querySelectorAll('.table-host .stone')].flatMap((el) => el.getAnimations());
-    const last = all.reduce((a, b) => (Number(timing(b).endTime) > Number(timing(a).endTime) ? b : a));
-    await last.ready;
+    const table = document.querySelector<TableElement>('.table')!;
+    const all = [...document.querySelectorAll<HTMLElement>('.table-host .stone')].map((el) => table.motionOf(Number(el.dataset.stone)));
+    const last = all.reduce((a, b) => (b.length > a.length ? b : a));
+    const first = all.reduce((a, b) => (b.length < a.length ? b : a));
     const read = () =>
       new Promise<{ real: number; clock: number }>((resolve) =>
-        requestAnimationFrame(() => resolve({ real: performance.now(), clock: Number(last.currentTime) })),
+        requestAnimationFrame(() => resolve({ real: performance.now(), clock: last.now() })),
       );
-    const begin = await read();
+    let begin = await read();
+    while (begin.clock === 0) begin = await read();
     let end = begin;
-    while (last.playState === 'running') {
-      const now = await read();
-      if (last.playState === 'running') end = now;
-    }
-    return {
-      span: end.real - begin.real,
-      rate: (end.clock - begin.clock) / (end.real - begin.real),
-      end: Number(timing(last).endTime),
-      durations: [...new Set(all.map((a) => Number(timing(a).duration)))],
-    };
+    for (let now = begin; now.clock < last.length; now = await read()) end = now;
+    return { span: end.real - begin.real, rate: (end.clock - begin.clock) / (end.real - begin.real), first: first.length, end: last.length };
   });
 
 // Shelf mode, where the holder is.
@@ -159,7 +138,7 @@ for (const [name, stones] of [
     await page.getByRole('button', { name, exact: true }).click();
 
     const fly = await measureFlyIn(page);
-    expect(fly.durations, 'fly-in: length of one flight').toContain(FLY_MS);
+    expect(fly.first, 'fly-in: length of one flight').toBeCloseTo(FLY_MS, 0);
     expect(fly.end, 'fly-in: nominal length').toBeCloseTo(FLY_DOUBLING_MS * Math.log2(stones) + FLY_MS, 0);
     expect(fly.span, 'fly-in: time measured').toBeGreaterThan(1000);
     expect(Math.abs(fly.rate - 1), `animation clock runs at ${fly.rate.toFixed(2)}x real time`).toBeLessThan(0.2);

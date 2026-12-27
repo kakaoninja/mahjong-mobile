@@ -1,18 +1,13 @@
 import type { GameState, Position } from '../src/game/types';
-import { expect, holderStones, open, stone, tap, test, waitLanded } from './helpers';
+import { centre, expect, glideMs, holderStones, imageData, open, stone, stopClock, test, waitLanded, type TableElement } from './helpers';
 
-type FallWindow = Window & { startFall(): number };
-
-/** A pyramid of three layers, 16 + 9 + 4 stones, all face up and all different: any four stones in the holder lose. */
-function pyramid(): GameState {
-  const positions = [4, 3, 2].flatMap((size, z) =>
-    Array.from({ length: size * size }, (_, i): Position => [z, z + 2 * (i % size), z + 2 * Math.floor(i / size)]),
-  );
+/** All stones face up and all different: any four stones in the holder lose. */
+function game(positions: Position[], holder: number[] = []): GameState {
   const none = positions.map(() => false);
   return {
     deal: { level: 'easy', mode: 'shelf', stoneSet: 'traditional', positions, faces: positions.map((_, i) => i), upsideDown: none, solution: [] },
-    gone: none,
-    holder: [],
+    gone: positions.map((_, i) => holder.includes(i)),
+    holder,
     flipped: null,
     selected: null,
     seen: none,
@@ -21,62 +16,77 @@ function pyramid(): GameState {
   };
 }
 
+/** A pyramid of three layers, 16 + 9 + 4 stones. The four of the top layer come last. */
+const pyramid = [4, 3, 2].flatMap((size, z) =>
+  Array.from({ length: size * size }, (_, i): Position => [z, z + 2 * (i % size), z + 2 * Math.floor(i / size)]),
+);
+const row = Array.from({ length: 8 }, (_, i): Position => [0, 2 * i, 0]);
+
 // Whole and fractional pixel ratios place the stones differently on the screen's pixels.
 for (const deviceScaleFactor of [1, 2.625]) {
-  test.describe(`pixel ratio ${deviceScaleFactor}`, () => {
-    test.use({ deviceScaleFactor });
+  for (const [name, positions, toHolder] of [
+    ['pyramid', pyramid, [25, 26, 27, 28]],
+    ['row', row, [0, 1, 2, 3]],
+  ] as const) {
+    test.describe(`pixel ratio ${deviceScaleFactor}`, () => {
+      // A small screen: without a graphics card, every picture takes long.
+      test.use({ deviceScaleFactor, viewport: { width: 480, height: 640 } });
 
-    test('the fourth stone in the holder starts the fall, and no stone changes its place at that moment', async ({ page }, testInfo) => {
-      // Holds back the fall. startFall() then starts it for all stones at once, so slowly that it stays at its first frame.
-      // It has to run: browsers may draw a paused animation like a resting stone.
-      await page.addInitScript(() => {
-        const animate = Element.prototype.animate;
-        const held: (() => void)[] = [];
-        Element.prototype.animate = function (frames, options) {
-          const o = options as KeyframeAnimationOptions;
-          if (o.fill !== 'forwards' || o.duration !== 800) return animate.call(this, frames, options);
-          held.push(() => {
-            animate.call(this, frames, { ...o, delay: 0 }).playbackRate = 1e-6;
-          });
-          return {} as Animation;
-        };
-        (window as unknown as FallWindow).startFall = () => held.splice(0).map((start) => start()).length;
+      test(`${name}: the fourth stone in the holder starts the fall, and no stone changes its place at that moment`, async ({ page }, testInfo) => {
+        // Test machines have no graphics card. The stage then draws moving stones less sharp, which would hide a shift: keep that from it.
+        await page.addInitScript(() => {
+          const getContext = HTMLCanvasElement.prototype.getContext as (type: string, options?: object) => RenderingContext | null;
+          HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: object) {
+            return getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false });
+          } as typeof HTMLCanvasElement.prototype.getContext;
+        });
+        const hideResult = () => page.addStyleTag({ content: '.result { display: none !important; }' });
+        // The same board at rest, with the four stones in the holder.
+        await open(page, game([...positions], [...toHolder]));
+        await hideResult();
+        await waitLanded(page);
+        const before = await page.screenshot();
+
+        // The clock is stopped at the first frame of the fall.
+        await page.clock.install();
+        await open(page, game([...positions]));
+        await hideResult();
+        await waitLanded(page);
+        await stopClock(page);
+        for (const s of toHolder.slice(0, 3)) {
+          const { x, y } = await centre(stone(page, s));
+          await page.mouse.click(x, y);
+          // Few frames, as each takes long here: the first and, once it is over, the last.
+          await page.clock.runFor(20);
+          await page.clock.fastForward(1000);
+          await page.clock.runFor(20);
+        }
+        await expect(holderStones(page)).toHaveCount(3);
+        const last = toHolder[3];
+        const [at, glide] = [await centre(stone(page, last)), await glideMs(page, last, 3)];
+        await page.mouse.click(at.x, at.y);
+        const now = () => page.evaluate((s) => document.querySelector<TableElement>('.table')!.motionOf(s).now(), last);
+        await page.clock.runFor(20);
+        await page.clock.fastForward(Math.floor(glide - 40));
+        while ((await now()) < glide) await page.clock.runFor(16);
+        expect(await now(), 'one of the first frames').toBeLessThan(glide + 40);
+        const after = await page.screenshot();
+        const falls = await page.evaluate(
+          (count) => {
+            const table = document.querySelector<TableElement>('.table')!;
+            return Array.from({ length: count }, (_, s) => table.motionOf(s)).every((c) => c.at(c.length).top > innerHeight);
+          },
+          positions.length,
+        );
+        expect(falls, 'all stones fall').toBe(true);
+        await testInfo.attach('before', { body: before, contentType: 'image/png' });
+        await testInfo.attach('after', { body: after, contentType: 'image/png' });
+
+        const [a, b] = [await imageData(page, before), await imageData(page, after)];
+        const largest = a.data.reduce((max, v, i) => Math.max(max, Math.abs(v - b.data[i])), 0);
+        // A shift by a part of a pixel changes thousands of colours, by up to 70 and more.
+        expect(largest, 'largest change of a colour').toBeLessThan(20);
       });
-      const game = pyramid();
-      await open(page, game);
-      await page.addStyleTag({ content: '.result { display: none !important; }' });
-
-      // The four stones of the top layer.
-      const top = game.deal.positions.flatMap(([z], s) => (z === 2 ? [s] : []));
-      for (const s of top) await tap(stone(page, s));
-      await expect(holderStones(page)).toHaveCount(4);
-      await waitLanded(page);
-
-      const before = await page.screenshot();
-      expect(await page.evaluate(() => (window as unknown as FallWindow).startFall())).toBe(game.deal.positions.length);
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const after = await page.screenshot();
-      await testInfo.attach('before', { body: before, contentType: 'image/png' });
-      await testInfo.attach('after', { body: after, contentType: 'image/png' });
-
-      const largest = await page.evaluate(
-        async (shots) => {
-          const [a, b] = await Promise.all(
-            shots.map(async (shot) => {
-              const img = new Image();
-              img.src = `data:image/png;base64,${shot}`;
-              await img.decode();
-              const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d')!;
-              ctx.drawImage(img, 0, 0);
-              return ctx.getImageData(0, 0, img.width, img.height).data;
-            }),
-          );
-          return a.reduce((max, v, i) => Math.max(max, Math.abs(v - b[i])), 0);
-        },
-        [before.toString('base64'), after.toString('base64')],
-      );
-      // Blending changes a few colours by up to 9. A shift by a part of a pixel changes thousands of them, by up to 70 and more.
-      expect(largest, 'largest change of a colour').toBeLessThan(20);
     });
-  });
+  }
 }
