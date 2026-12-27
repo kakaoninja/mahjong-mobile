@@ -177,6 +177,46 @@
   pointer-events: none;
 }
 
+/*
+ * The soft shadow beside a stone climbs up its side too: darkest where the side meets the ground, on the right and at the bottom.
+ * These are the shadows of the base in .close and .wide, turned inwards. We look down at the side from an angle: a stone is 0.2 stone widths thick, but only 0.09 of that show (THICK and E in the code).
+ * So the shadow reaches less far on the side than on the ground, by the same share (--climb).
+ * The box is the face and the side with its outline, and the face is cut out. The shadows meet in the middle of the outline: hence the 0.5px. At its upper right and lower left corners, the large radius follows the slants there.
+ * The shadows are shifted along the slants, so they follow the outline round the corner.
+ * Only stones with ground beside them have it (--climbs), and --ground leaves out the parts of the side without: see climb in stone.ts.
+ */
+.stone::before {
+  --climb: calc(0.09 / 0.2);
+  --out: calc(var(--edge, 3px) + 1px);
+  --slant: calc(var(--radius) + var(--out) * 1.6);
+  content: var(--climbs, none);
+  position: absolute;
+  z-index: 1;
+  inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
+  border-radius: 0 var(--slant) var(--radius) var(--slant);
+  box-shadow:
+    inset calc(-2px * var(--climb) - 0.5px) calc(-2px * var(--climb) - 0.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
+    inset calc(-3px * var(--climb) - 0.5px) calc(-3px * var(--climb) - 0.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
+  clip-path: polygon(
+    calc(100% - var(--out) - var(--radius) * 0.293) calc(var(--radius) * 0.293),
+    calc(100% - var(--out) - var(--radius) * 0.076) calc(var(--radius) * 0.617),
+    calc(100% - var(--out)) var(--radius),
+    calc(100% - var(--out)) calc(100% - var(--out) - var(--radius)),
+    calc(100% - var(--out) - var(--radius) * 0.076) calc(100% - var(--out) - var(--radius) * 0.617),
+    calc(100% - var(--out) - var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
+    calc(100% - var(--out) - var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
+    calc(100% - var(--out) - var(--radius)) calc(100% - var(--out)),
+    var(--radius) calc(100% - var(--out)),
+    calc(var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
+    calc(var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
+    0 100%,
+    100% 100%,
+    100% 0
+  );
+  mask: var(--ground, none);
+  pointer-events: none;
+}
+
 /* The shadows of neighbours on a lifted stone or on the side of a pile: see shadeOver in stone.ts. */
 .shade {
   position: absolute;
@@ -188,6 +228,7 @@
 }
 
 /* A turning stone has walls of its own. */
+.stone:has(> .solid)::before,
 .stone:has(> .solid)::after {
   content: none;
 }

@@ -297,6 +297,44 @@ function crease(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: r
 }
 
 /**
+ * Lets a shade climb up a stone's side from the ground (--climbs, see .stone::before in table.css), and leaves it out where there is no ground (--ground):
+ * in a pile, the side goes on in that of the stone below. The table is ground everywhere, a face where a stone one layer below reaches further out.
+ * Each side is looked at in two halves, as in crease. All four are one gradient along the slant, which runs round the lower right corner.
+ * A lifted stone stands over the one it lay on, so it has the lighter shade everywhere.
+ */
+function climb(p: Piece, own: Omit<Lying, 'z'>, me: Rest | undefined, stones: readonly Rest[], w: number) {
+  const h = RATIO * w;
+  const lifted = !!me && me.layer !== own.layer;
+  let halves = [1, 1, 1, 1].map((share) => (lifted ? LIFTED : share));
+  if (me && !lifted && me.layer > 0) {
+    /** Whether a stone of a layer lies at a point beside this one. */
+    const covered = (layer: number, x: number, y: number) =>
+      stones.some((o) => {
+        if (o.layer !== layer) return false;
+        const [dx, dy] = offset(o, me, w);
+        return x > dx && x < dx + w && y > dy && y < dy + h;
+      });
+    // From the upper end of the right side to the left end of the bottom side.
+    const beside: Point[] = [[1.25 * w, h / 4], [1.25 * w, (3 * h) / 4], [(3 * w) / 4, h + w / 4], [w / 4, h + w / 4]];
+    const hidden = beside.map(([x, y]) => covered(me.layer, x, y));
+    const ground = beside.map(([x, y], i) => !hidden[i] && covered(me.layer - 1, x, y));
+    // Next to a hidden half, the shade runs on up to the stone that hides it.
+    halves = ground.map((on, i) => (on || (hidden[i] && ground[i ^ 1]) ? 1 : 0));
+  }
+  const none = halves.every((share) => share === 0);
+  put(p.el, '--climbs', none ? '' : "''");
+  if (none || halves.every((share) => share === 1)) {
+    put(p.el, '--ground', '');
+    return;
+  }
+  // Where x - y is on the slants between the halves. The shade ends softly there, over the length of a rounded corner to both sides.
+  const stops = [w - h / 2, w - h, w / 2 - h].flatMap((at, i) =>
+    [RADIUS * w, -RADIUS * w].map((s, k) => `rgba(0, 0, 0, ${px(halves[i + k])}) calc(50% + ${px(((w - h) / 2 - at - s) / Math.SQRT2)}px)`),
+  );
+  put(p.el, '--ground', `linear-gradient(225deg, ${stops.join()})`);
+}
+
+/**
  * Shades a stone beside its neighbours (.shade), where their own shadows do not reach it.
  * A resting stone in a pile: its side, in the corners with other piles (see shadesPile). A lifted stone gets lighter shades, as it is only half a layer up:
  * - It is drawn over the soft shadows of the stones one layer up, so they are drawn on its face and side again.
@@ -366,6 +404,7 @@ export function shadeSides(p: Piece, own: Omit<Lying, 'z'>, stones: readonly Res
   const me = stones.find((s) => s.stone === own.stone);
   darken(p, me?.depth ?? 0);
   crease(p, own, me, stones, w);
+  climb(p, own, me, stones, w);
   shadeOver(p, own, me, stones, w);
   const layer = me?.layer ?? 0;
   if (!me || layer === 0) {
