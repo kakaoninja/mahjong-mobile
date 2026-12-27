@@ -258,9 +258,10 @@ export async function drag(page: Page, from: { x: number; y: number }, dx: numbe
   await press.up();
 }
 
-/** Shape of every live stone: place, side and transform. Compare two of these to see if a board is the same. */
-export const snapshot = (page: Page) =>
-  page.$$eval('.table-host .stone[data-place]', (els) =>
+/** Shape of every live stone: place, side and transform. Compare two of these to see if a board is the same. Waits until nothing moves. */
+export async function snapshot(page: Page) {
+  await waitLanded(page);
+  return page.$$eval('.table-host .stone[data-place]', (els) =>
     els
       .map((el) => ({
         stone: Number((el as HTMLElement).dataset.stone),
@@ -270,3 +271,4 @@ export const snapshot = (page: Page) =>
       }))
       .sort((a, b) => a.stone - b.stone),
   );
+}

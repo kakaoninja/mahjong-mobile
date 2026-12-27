@@ -70,7 +70,21 @@ export function blankFaces(): Faces {
   return { canvas: canvas(1, 1).canvas, columns: 1, rows: 1, cells: new Map() };
 }
 
-export async function drawFaces(set: StoneSet, faces: Iterable<number>, px: Pixels, largest: number): Promise<Faces> {
+/** The last pictures of faces, the newest at the end: small and big stones take turns on the start screen. */
+const recent = new Map<string, Promise<Faces>>();
+export function drawFaces(set: StoneSet, faces: Iterable<number>, px: Pixels, largest: number): Promise<Faces> {
+  const wanted = [...new Set(faces)].sort((a, b) => a - b);
+  const key = `${set} ${wanted} ${px.width} ${px.height}`;
+  const drawn = recent.get(key) ?? drawAll(set, wanted, px, largest);
+  recent.delete(key);
+  recent.set(key, drawn);
+  // What failed is tried again.
+  drawn.catch(() => recent.delete(key));
+  if (recent.size > 3) recent.delete(recent.keys().next().value!);
+  return drawn;
+}
+
+async function drawAll(set: StoneSet, faces: Iterable<number>, px: Pixels, largest: number): Promise<Faces> {
   const cells = new Map([...new Set(faces)].map((face, i) => [face, i + 1]));
   const count = cells.size + 1;
   const columns = Math.min(count, Math.max(1, Math.round(Math.sqrt((count * px.height) / px.width))));
@@ -108,7 +122,7 @@ export async function drawBack(look: Look, px: Pixels): Promise<HTMLCanvasElemen
   if (image) c.drawImage(image, free, free, w, h);
   art.stripes?.forEach((colour, i) => {
     c.save();
-    // Like the gradients in backs.css: from the lower left corner to the upper right one, and from the lower right one to the upper left one.
+    // From the lower left corner to the upper right one, and from the lower right one to the upper left one.
     c.translate(free + i * w, free + h);
     c.scale(i === 0 ? px.scale : -px.scale, -px.scale);
     c.rotate(Math.PI / 4);

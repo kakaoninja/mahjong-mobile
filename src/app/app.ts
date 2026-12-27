@@ -1,5 +1,4 @@
 import './app.css';
-import { applyLook } from '../art/backs';
 import { generateDeal } from '../game/deal';
 import * as rules from '../game/rules';
 import type { GameState, MoveResult } from '../game/types';
@@ -14,11 +13,6 @@ import type { Settings } from './storage';
 
 /** A tap that moves stones to the holder is ignored this soon after the last one that did. Shelf mode only. */
 const HOLDER_GAP_MS = 150;
-
-/** The selection highlight is a look too: the stones read it from the app element, as they read the back. */
-function applyHighlight(el: HTMLElement, settings: Settings): void {
-  el.dataset.highlight = settings.highlight ? 'on' : 'off';
-}
 
 export function startApp(app: HTMLElement): void {
   if (!document.createElement('canvas').getContext('webgl2')) {
@@ -37,15 +31,11 @@ export function startApp(app: HTMLElement): void {
 
   // First, before anything is saved: loadSettings decides new or existing player and saves that choice.
   const settings: Settings = loadSettings(store);
-  applyLook(app, settings);
-  applyHighlight(app, settings);
   let game: GameState | null = loadGame(store);
 
   function change<K extends keyof Settings>(key: K, value: Settings[K]) {
     settings[key] = value;
     saveSetting(store, key, value);
-    applyLook(app, settings);
-    applyHighlight(app, settings);
     table.setLook(settings);
     start.sync(settings);
     for (const theme of themes) theme.sync(settings);

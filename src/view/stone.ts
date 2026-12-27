@@ -4,7 +4,7 @@ export const K = 0.09;
 export const E = 0.09;
 /** Stone height per stone width. */
 export const RATIO = 4 / 3;
-/** Radius of a stone's corners as in table.css, in stone widths. */
+/** Radius of a stone's corners, in stone widths. */
 export const RADIUS = 0.09;
 
 export type Side = 'face' | 'back';
@@ -27,27 +27,4 @@ export function size(w: number): { height: number; edge: number } {
 
 export function translate(left: number, top: number): string {
   return `translate(${left}px, ${top}px)`;
-}
-
-/** A stone showing `faceUrl` on its front, or no face at all when null. `s` names it in data-stone. */
-export function createStone(s: number, faceUrl: string | null, side: Side): HTMLElement {
-  const el = document.createElement('div');
-  el.className = 'stone';
-  el.dataset.stone = String(s);
-  el.dataset.side = side;
-  const body = document.createElement('div');
-  body.className = 'body';
-  if (faceUrl !== null) {
-    const face = document.createElement('img');
-    face.className = 'face';
-    face.src = faceUrl;
-    face.alt = '';
-    face.draggable = false;
-    body.append(face);
-  }
-  const back = document.createElement('div');
-  back.className = 'back';
-  body.append(back);
-  el.append(body);
-  return el;
 }

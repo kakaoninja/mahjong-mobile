@@ -3,7 +3,7 @@ Mahjong Mobile - licences and sources
 This site uses third-party material. Sources and their pinned versions:
 
 1. Stone faces (src/art/faces/*.svg, the 34 Regular faces, file size reduced, rendering unchanged)
-   and the riichi back (src/art/backs.css, its flat colour taken from Regular/Back.svg, without the rounded corners)
+   and the riichi back (src/art/backs.ts, its flat colour taken from Regular/Back.svg, without the rounded corners)
    Source:  https://github.com/FluffyStuff/riichi-mahjong-tiles
    Commit:  26e127ba2117f45cdce5ea0225748cc0cfad3169
    Licence: CC0 1.0 Universal (public domain dedication)

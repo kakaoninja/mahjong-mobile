@@ -424,6 +424,8 @@ test.describe('stone set', () => {
   });
 
   test('the switch shows 3 different faces of the selected set only, new ones on every opening and every switch, and Traditional always has a flower or a season', async ({ page }) => {
+    // Ten page loads, which take long in software GL.
+    test.slow();
     await open(page);
     const seen = new Set<string>();
     let redrawn = 0;

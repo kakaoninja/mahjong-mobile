@@ -1,4 +1,3 @@
-import './backs.css';
 import bamboo from './backs/bamboo.svg?raw';
 import blue from './backs/blue.svg?raw';
 import ink from './backs/ink.svg?raw';
@@ -25,13 +24,7 @@ export interface Look {
   readonly padding: boolean;
 }
 
-/** Every stone inside the element shows this look from now on: backs.css turns the attributes into CSS variables. */
-export function applyLook(el: HTMLElement, look: Look): void {
-  el.dataset.back = look.back;
-  el.dataset.padding = look.padding ? 'on' : 'off';
-}
-
-/** The backs as in backs.css, for drawing on a canvas: a colour, on it either a drawing that covers the back or the stripes, and a rim inside the edge. */
+/** How each back is drawn: a colour, on it either a drawing that covers the back or the stripes, and a rim inside the edge. */
 export interface BackArt {
   readonly colour: string;
   readonly svg?: string;
