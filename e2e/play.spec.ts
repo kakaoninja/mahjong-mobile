@@ -1056,6 +1056,23 @@ test('where two stones meet diagonally, the corner of the upper left one is shad
   await expect(page.locator('.table-host .stone .shade')).toHaveCount(0);
 });
 
+test('the sides and soft shadows of all stones share a few pictures, drawn anew for another stone size', async ({ page }) => {
+  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 3 });
+  await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 4, 0], [0, 8, 0]] } });
+  const pictured = page.locator('.table-host.pictured, .table-host .pictured');
+  await expect(pictured).toHaveCount(1);
+  const sides = () => liveStones(page).evaluateAll((els) => els.map((el) => getComputedStyle(el.querySelector('.side')!).backgroundImage));
+  const [low, top, alone, selected] = await sides();
+  for (const side of [low, top, selected]) expect(side).toContain('url("data:image/png');
+  // One for each layer, and one for the selected stone.
+  expect(alone).toBe(low);
+  expect(new Set([low, top, selected]).size).toBe(3);
+  const shadows = await page.locator('.table-host .soft').evaluateAll((els) => els.map((el) => [getComputedStyle(el).boxShadow, getComputedStyle(el, '::before').backgroundImage.slice(0, 10)].join()));
+  expect(new Set(shadows)).toEqual(new Set(['none,url("data:']));
+  await page.setViewportSize({ width: 300, height: 500 });
+  await expect.poll(async () => (await sides())[1].startsWith('url') && (await sides())[1] !== top).toBe(true);
+});
+
 test('a higher pile that meets another one diagonally throws its shadow on all layers of it', async ({ page }) => {
   const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
   const piles = [[0, 0, 0], [1, 0, 0], [0, 2, 2], [1, 2, 2], [2, 2, 2]] as const;

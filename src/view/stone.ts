@@ -8,7 +8,7 @@ export const RATIO = 4 / 3;
 export const RADIUS = 0.09;
 
 /** How much of its brightness a stone's side loses for every layer it lies below the top one. A share of what is left, so that no stack turns black. */
-const DARKER = 0.21;
+export const DARKER = 0.21;
 
 export type Side = 'face' | 'back';
 
@@ -88,7 +88,10 @@ export function createPiece(s: number, faceUrl: string | null, side: Side): Piec
   const back = document.createElement('div');
   back.className = 'back';
   body.append(back);
-  el.append(body);
+  const edge = document.createElement('div');
+  edge.className = 'side';
+  edge.dataset.depth = '0';
+  el.append(edge, body);
   return { el, shadow };
 }
 
@@ -466,13 +469,15 @@ function unshade(p: Piece) {
 /** The soft shadows in table.css reach less than this beyond a stone and its side. */
 const SHADE_PX = 20;
 
-/** Darkens a stone's side by its layer (--dark-top to --dark): `depth` layers below the highest one. */
+/** Darkens a stone's side by its layer (--dark-top to --dark, and data-depth for the pictures): `depth` layers below the highest one. */
 export function darken(p: Piece, depth: number) {
   const dark = (d: number) => `${px(100 * (1 - (1 - DARKER) ** d))}%`;
   // A side starts as dark as the layer above it ends, so the gradient runs on down a stack.
   put(p.el, '--dark-top', dark(Math.max(depth - 1, 0)));
   put(p.el, '--dark', dark(depth));
   put(p.shadow, '--dark', dark(depth));
+  const side = p.el.querySelector<HTMLElement>('.side')!;
+  if (changed(side, 'depth', String(depth))) side.dataset.depth = String(depth);
 }
 
 /**

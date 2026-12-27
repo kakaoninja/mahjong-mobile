@@ -3,6 +3,7 @@ import '../art/backs';
 import { faceUrls } from '../art/faces';
 import { canTap, fallOrder } from '../game/rules';
 import type { Deal, GameEvent, GameState, MoveResult, Position } from '../game/types';
+import { createPictures } from './pictures';
 import { E, K, RADIUS, RATIO, type Piece, type Rest, type Side, atRest, bare, clipSoft, createPiece, darken, drop, layer, shadeSides, size, snap, style, translate, uncut } from './stone';
 
 export interface Table {
@@ -378,6 +379,7 @@ export function createTable(
   /** The pixel ratio then: stones measure whole device pixels. */
   let scale = 0;
   let diagonal = 0;
+  const drawPictures = createPictures(root);
   let peek: Peek | null = null;
   /** Released stones that still lie above the board on their way back, and what ends that. */
   const returning = new Map<number, () => void>();
@@ -673,6 +675,7 @@ export function createTable(
     const classic = next.deal.mode === 'classic';
     root.style.setProperty('--edge', `${size(g.w).edge}px`);
     root.style.setProperty('--stone', `${g.w}px`);
+    drawPictures(g.w, topLayer(next) + 1);
     root.style.setProperty('--dot', `${1 / devicePixelRatio}px`);
     positionSlots(g, classic);
     if (peek && prev && !sameSpot(spotOf(prev, peek.stone), spotOf(next, peek.stone))) endPeek(false);
