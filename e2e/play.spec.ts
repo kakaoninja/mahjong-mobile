@@ -512,6 +512,21 @@ test.describe('start and end animation', () => {
     expect(await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getAnimations().length > 0).length)).toBe(0);
   });
 
+  test('once landed, every stone has the same shades as after a reload', async ({ page }) => {
+    await openShelf(page);
+    // The shades are drawn a few stones at a time during the flight, so none may be left out.
+    const shades = () =>
+      page.$$eval('.table-host .stone, .table-host .soft, .table-host .shade', (els) =>
+        els.map((el) => ['--dark-top', '--dark', '--crease', '--ring', 'clip-path', 'box-shadow'].map((name) => (el as HTMLElement).style.getPropertyValue(name)).join('|')),
+      );
+    await page.click('[data-level="extreme"]');
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    const landed = await shades();
+    await page.reload();
+    await expect(liveStones(page)).toHaveCount(144);
+    expect(landed).toEqual(await shades());
+  });
+
   test('taps and drags do nothing until the last stone has landed', async ({ page }) => {
     await openShelf(page);
     await level(page, 'Easy').click();

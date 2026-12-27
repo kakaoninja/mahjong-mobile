@@ -4,7 +4,7 @@ import { blocksOverlap, inBounds, key, randChoice, randInt, shuffleArray, buildU
 import { rng } from './rng';
 import type { BaseLayerOptions } from './consts';
 
-function addBaseLine(present: Set<string>, mapping: Mapping, snakeKeys: Set<string>, x: number, y: number, markSnake = false): boolean {
+function addBaseLine(present: Set<number>, mapping: Mapping, snakeKeys: Set<number>, x: number, y: number, markSnake = false): boolean {
 	if ((x % 2 !== 0) || (y % 2 !== 0) || !inBounds(x, y, 0)) {
 		return false;
 	}
@@ -20,7 +20,7 @@ function addBaseLine(present: Set<string>, mapping: Mapping, snakeKeys: Set<stri
 	return true;
 }
 
-function seedStart(present: Set<string>, mapping: Mapping, snakeKeys: Set<string>, xMax: number, yMax: number): { sx: number; sy: number } {
+function seedStart(present: Set<number>, mapping: Mapping, snakeKeys: Set<number>, xMax: number, yMax: number): { sx: number; sy: number } {
 	let sx = Math.floor(xMax / 2);
 	let sy = Math.floor(yMax / 2);
 	sx -= sx % 2;
@@ -54,7 +54,7 @@ function buildTryDirections(direction: [number, number], wobble: number): Array<
 	return tryDirections;
 }
 
-function tryMoveStep(present: Set<string>, mapping: Mapping, snakeKeys: Set<string>, x: number, y: number, direction: [number, number], wobble: number): { x: number; y: number; direction: [number, number] } | null {
+function tryMoveStep(present: Set<number>, mapping: Mapping, snakeKeys: Set<number>, x: number, y: number, direction: [number, number], wobble: number): { x: number; y: number; direction: [number, number] } | null {
 	const tryDirections = buildTryDirections(direction, wobble);
 	for (const [dx1, dy1] of tryDirections) {
 		const nx1 = x + dx1 * 2;
@@ -66,7 +66,7 @@ function tryMoveStep(present: Set<string>, mapping: Mapping, snakeKeys: Set<stri
 	return null;
 }
 
-function tryBurstFallback(present: Set<string>, mapping: Mapping, snakeKeys: Set<string>, x: number, y: number): { x: number; y: number; direction: [number, number] } | null {
+function tryBurstFallback(present: Set<number>, mapping: Mapping, snakeKeys: Set<number>, x: number, y: number): { x: number; y: number; direction: [number, number] } | null {
 	const stepDirections: Array<[number, number]> = shuffleArray([[1, 0], [-1, 0], [0, 1], [0, -1]]);
 	for (const [dxA, dyA] of stepDirections) {
 		const ax = x + dxA * 2;
@@ -81,7 +81,7 @@ function tryBurstFallback(present: Set<string>, mapping: Mapping, snakeKeys: Set
 	return null;
 }
 
-function trimEdges(present: Set<string>, snakeKeys: Set<string>, xs: Array<number>, ys: Array<number>, xMax: number, yMax: number): void {
+function trimEdges(present: Set<number>, snakeKeys: Set<number>, xs: Array<number>, ys: Array<number>, xMax: number, yMax: number): void {
 	const leftCut = rng() < 0.4 ? randChoice([0, 0, 2]) : 0;
 	const rightCut = rng() < 0.4 ? randChoice([0, 0, 2]) : 0;
 	const topCut = rng() < 0.4 ? randChoice([0, 2]) : 0;
@@ -99,7 +99,7 @@ function trimEdges(present: Set<string>, snakeKeys: Set<string>, xs: Array<numbe
 	}
 }
 
-function reduceNonSnake(present: Set<string>, baseMapping: Mapping, snakeKeys: Set<string>, targetBase: number): number {
+function reduceNonSnake(present: Set<number>, baseMapping: Mapping, snakeKeys: Set<number>, targetBase: number): number {
 	let baseCount = baseMapping.length;
 	const copy = shuffleArray([...baseMapping].filter(p => !snakeKeys.has(key(0, p[1], p[2]))));
 	while (baseCount > targetBase && copy.length > 0) {
@@ -111,7 +111,7 @@ function reduceNonSnake(present: Set<string>, baseMapping: Mapping, snakeKeys: S
 	return baseCount;
 }
 
-function addNearSnake(present: Set<string>, snakeKeys: Set<string>, xs: Array<number>, ys: Array<number>, baseCount: number, targetBase: number): number {
+function addNearSnake(present: Set<number>, snakeKeys: Set<number>, xs: Array<number>, ys: Array<number>, baseCount: number, targetBase: number): number {
 	const nearSnake: Array<Place> = [];
 	const others: Array<Place> = [];
 	for (const yy of ys) {
@@ -141,7 +141,7 @@ function addNearSnake(present: Set<string>, snakeKeys: Set<string>, xs: Array<nu
 	return count;
 }
 
-function adjustDensityToTarget(present: Set<string>, snakeKeys: Set<string>, xs: Array<number>, ys: Array<number>, minTarget: number, maxTarget: number, xMax: number, yMax: number): void {
+function adjustDensityToTarget(present: Set<number>, snakeKeys: Set<number>, xs: Array<number>, ys: Array<number>, minTarget: number, maxTarget: number, xMax: number, yMax: number): void {
 	const baseMapping: Mapping = buildMappingFromSetZ0(present, xMax, yMax, 1);
 	const baseCount = baseMapping.length;
 	const targetBase = Math.min(Math.max(minTarget, Math.floor(baseCount * 0.9)), maxTarget);
@@ -152,7 +152,7 @@ function adjustDensityToTarget(present: Set<string>, snakeKeys: Set<string>, xs:
 	}
 }
 
-function buildFinalBaseMapping(present: Set<string>, xs: Array<number>, ys: Array<number>): Mapping {
+function buildFinalBaseMapping(present: Set<number>, xs: Array<number>, ys: Array<number>): Mapping {
 	const out: Mapping = [];
 	for (const yy of ys) {
 		for (const xx of xs) {
@@ -165,9 +165,9 @@ function buildFinalBaseMapping(present: Set<string>, xs: Array<number>, ys: Arra
 }
 
 export function generateBaseLayerLines({ minTarget, maxTarget, xMax, yMax }: BaseLayerOptions): Mapping {
-	const present = new Set<string>();
+	const present = new Set<number>();
 	const mapping: Mapping = [];
-	const snakeKeys = new Set<string>();
+	const snakeKeys = new Set<number>();
 	const { xs, ys } = buildUnitGrids(xMax, yMax, 1);
 
 	const { sx, sy } = seedStart(present, mapping, snakeKeys, xMax, yMax);

@@ -10,7 +10,7 @@ export function isGridCorner(x: number, y: number, xs: Array<number>, ys: Array<
 	return onXEdge && onYEdge;
 }
 
-function punchHoles(base: Set<string>, baseZ: number, xs: Array<number>, ys: Array<number>, minHoles: number, maxHoles: number): void {
+function punchHoles(base: Set<number>, baseZ: number, xs: Array<number>, ys: Array<number>, minHoles: number, maxHoles: number): void {
 	const holes = randInt(minHoles, maxHoles);
 	const positions: Array<[number, number]> = [];
 	for (const y of ys) {
@@ -30,7 +30,7 @@ function punchHoles(base: Set<string>, baseZ: number, xs: Array<number>, ys: Arr
 			continue;
 		}
 		const orient = rng() < 0.5 ? 'h' : 'v';
-		const removed: Array<string> = [k];
+		const removed: Array<number> = [k];
 		if (orient === 'h') {
 			if (x + 2 <= xs.at(-1)!) {
 				removed.push(key(baseZ, x + 2, y));
@@ -50,7 +50,7 @@ function punchHoles(base: Set<string>, baseZ: number, xs: Array<number>, ys: Arr
 	}
 }
 
-function buildInitialChecker(present: Set<string>, xs: Array<number>, ys: Array<number>): void {
+function buildInitialChecker(present: Set<number>, xs: Array<number>, ys: Array<number>): void {
 	for (const y of ys) {
 		for (const x of xs) {
 			if ((x % 2 === 0) && (y % 2 === 0)) {
@@ -68,7 +68,7 @@ function computeSideCuts(): { left: number; right: number; top: number; bottom: 
 	return { left, right, top, bottom };
 }
 
-function applySideCuts(present: Set<string>, xs: Array<number>, ys: Array<number>, xMax: number, yMax: number, cuts: { left: number; right: number; top: number; bottom: number }): void {
+function applySideCuts(present: Set<number>, xs: Array<number>, ys: Array<number>, xMax: number, yMax: number, cuts: { left: number; right: number; top: number; bottom: number }): void {
 	const { left, right, top, bottom } = cuts;
 	for (const y of ys) {
 		for (const x of xs) {
@@ -83,7 +83,7 @@ function computeTargetBaseLength(baseCount: number, minTarget: number, maxTarget
 	return Math.min(Math.max(minTarget, Math.floor(baseCount * 0.45)), maxTarget);
 }
 
-function removeDownToTarget(present: Set<string>, mapping0: Mapping, targetBase: number): number {
+function removeDownToTarget(present: Set<number>, mapping0: Mapping, targetBase: number): number {
 	let baseCount = mapping0.length;
 	if (baseCount <= targetBase) {
 		return baseCount;
@@ -98,7 +98,7 @@ function removeDownToTarget(present: Set<string>, mapping0: Mapping, targetBase:
 	return baseCount;
 }
 
-function buildMissingCandidates(present: Set<string>, xs: Array<number>, ys: Array<number>): Array<Place> {
+function buildMissingCandidates(present: Set<number>, xs: Array<number>, ys: Array<number>): Array<Place> {
 	const candidates: Array<Place> = [];
 	for (const y of ys) {
 		for (const x of xs) {
@@ -110,7 +110,7 @@ function buildMissingCandidates(present: Set<string>, xs: Array<number>, ys: Arr
 	return candidates;
 }
 
-function addUpToTarget(present: Set<string>, candidates: Array<Place>, baseCount: number, targetBase: number): number {
+function addUpToTarget(present: Set<number>, candidates: Array<Place>, baseCount: number, targetBase: number): number {
 	shuffleArray(candidates);
 	let count = baseCount;
 	while (count < targetBase && candidates.length > 0) {
@@ -125,7 +125,7 @@ function addUpToTarget(present: Set<string>, candidates: Array<Place>, baseCount
 }
 
 export function generateBaseLayerChecker({ minTarget, maxTarget, xMax, yMax }: BaseLayerOptions): Mapping {
-	const present = new Set<string>();
+	const present = new Set<number>();
 	const { xs, ys } = buildUnitGrids(xMax, yMax, 1);
 	buildInitialChecker(present, xs, ys);
 	const cuts = computeSideCuts();
