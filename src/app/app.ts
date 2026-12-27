@@ -77,10 +77,17 @@ export function startApp(app: HTMLElement): void {
   // A running game shows its own mode; otherwise the mode setting.
   const showMenu = () => openMenu(game ? game.deal.mode : settings.mode, game !== null);
   menuButton.addEventListener('click', showMenu);
-  // The system back gesture closes the menu if it is open, and opens it otherwise.
-  onBack(() => {
+  // The system back opens the menu, and the next one leaves the app. A menu opened with its button is closed by back.
+  const armBack = onBack(() => {
     if (dialog.open) dialog.close();
     else showMenu();
+  });
+  dialog.addEventListener('close', armBack);
+  // Escape would count as a back too, so it is handled here: it only closes the menu.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    dialog.close();
   });
 
   function move(next: MoveResult) {

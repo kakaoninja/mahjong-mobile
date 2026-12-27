@@ -552,37 +552,83 @@ test.describe('selection highlight', () => {
 });
 
 test.describe('back gesture', () => {
-  test('on the start screen, back opens the menu, a second back closes it, and a third opens it again', async ({ page }) => {
-    await open(page);
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeVisible();
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeHidden();
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeVisible();
-  });
+  /** Presses back as the phone does: an active CloseWatcher takes it, otherwise the browser goes back in its history. */
+  const back = (page: Page) =>
+    page.evaluate(async () => {
+      const w = window as unknown as { watcher?: { requestClose(): void } };
+      // After the menu closes, the app needs a moment to be ready for the next back. No player is that fast.
+      while (!document.querySelector('dialog')!.open && !w.watcher && !history.state?.guard) await new Promise((r) => setTimeout(r, 10));
+      if (w.watcher) return w.watcher.requestClose();
+      history.back();
+    });
 
-  test('in a running game, back opens the menu with Back to main menu, and closing it leaves the game as it was', async ({ page }) => {
-    await open(page, seedGame({ mode: 'classic', faces: [7, 7, 8], upsideDown: [2] }));
-    const before = await readGame(page);
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeVisible();
-    await expect(menu(page).getByRole('button', { name: 'Back to main menu' })).toBeVisible();
+  for (const way of ['CloseWatcher', 'history'] as const) {
+    test.describe(way, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.addInitScript((way) => {
+          const w = window as any;
+          if (way === 'history') {
+            delete w.CloseWatcher;
+            return;
+          }
+          w.CloseWatcher = class extends w.CloseWatcher {
+            constructor() {
+              super();
+              w.watcher = this;
+              (this as unknown as EventTarget).addEventListener('close', () => (w.watcher = undefined));
+            }
+          };
+        }, way);
+        // A page to go back to, in place of the phone's home screen.
+        await page.goto('./licences.txt');
+      });
+
+      test('back opens the menu, and a second back leaves the app', async ({ page }) => {
+        await open(page);
+        await back(page);
+        await expect(menu(page)).toBeVisible();
+        await back(page);
+        await expect(page).toHaveURL(/licences\.txt$/);
+      });
+
+      test('in a running game, back opens the menu again after it was closed, and the game stays as it was', async ({ page }) => {
+        await open(page, seedGame({ mode: 'classic', faces: [7, 7, 8], upsideDown: [2] }));
+        const before = await readGame(page);
+        for (let i = 0; i < 3; i++) {
+          await back(page);
+          await expect(menu(page)).toBeVisible();
+          await expect(menu(page).getByRole('button', { name: 'Back to main menu' })).toBeVisible();
+          if (i === 1) await menu(page).getByRole('button', { name: 'Close' }).click();
+          else await page.keyboard.press('Escape');
+          await expect(menu(page)).toBeHidden();
+        }
+        await expect(page.locator('.table-host')).toBeVisible();
+        expect(await readGame(page)).toEqual(before);
+      });
+
+      test('back closes a menu opened with its button, and then opens it', async ({ page }) => {
+        await open(page);
+        await openMenu(page);
+        await back(page);
+        await expect(menu(page)).toBeHidden();
+        await back(page);
+        await expect(menu(page)).toBeVisible();
+      });
+
+      test('back works after a reload', async ({ page }) => {
+        await open(page);
+        await page.reload();
+        await back(page);
+        await expect(menu(page)).toBeVisible();
+      });
+    });
+  }
+
+  test('the browser leaves back to the app while the menu is open, and Escape does not open the menu', async ({ page }) => {
+    await open(page);
+    await expect(menu(page)).toHaveAttribute('closedby', 'none');
     await page.keyboard.press('Escape');
     await expect(menu(page)).toBeHidden();
-    await expect(page.locator('.table-host')).toBeVisible();
-    expect(await readGame(page)).toEqual(before);
-  });
-
-  test('back works after a reload', async ({ page }) => {
-    await open(page);
-    await page.reload();
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeVisible();
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeHidden();
-    await page.evaluate(() => history.back());
-    await expect(menu(page)).toBeVisible();
   });
 });
 

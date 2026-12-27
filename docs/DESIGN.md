@@ -139,7 +139,8 @@ A switch on the start screen turns upside-down stones off for new games. It is o
   One page shows at a time, and pages change with a swipe animation *(default: 300 ms)*. The two inner pages have a button "Back".
   *(default)* "Theme" is offered only during a game, as the start screen already shows it.
   During a game its first page also has a red button "Back to main menu". It leads to the start screen without asking for confirmation.
-- The phone's "back" (swipe or button) opens the menu, on the start screen and in a game. With the menu open, it closes it. It does not leave the app.
+- The phone's "back" (swipe or button) opens the menu, on the start screen and in a game. A second back leaves the app.
+  A menu opened with the menu button is closed by back.
 - All overlays are centred on the screen: the start screen's card, the menu on every page, and the result panel.
 - The statistics cover only the currently selected mode, named above the table: its six levels with their played and won games.
 
