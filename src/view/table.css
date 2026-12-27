@@ -303,6 +303,7 @@
   inset: 0 calc(-1px - var(--edge, 3px)) calc(-1px - var(--edge, 3px)) 0;
   background: var(--crease, none);
   clip-path: var(--ring, none);
+  mask: var(--fade, none);
   pointer-events: none;
 }
 

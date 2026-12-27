@@ -1143,15 +1143,15 @@ test('a selected stone keeps the shades of its neighbours: the shadow of a highe
   expect(await corners()).toBe(lifted);
 });
 
-test('the corner shade of a selected stone runs along the slant from the face on, as at rest', async ({ page }) => {
+test('the corner shade of a selected stone stays down at the height of its neighbours, and does not rise with it', async ({ page }) => {
   // Two piles of two, one in front of the other. The top stone of the pile behind is selected.
   const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 1 });
   await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 0, 2], [1, 0, 2]] } });
   await expect(liveStones(page)).toHaveCount(4);
   const { x, y, width, height } = (await page.locator('.table-host .stone[data-stone="1"]').boundingBox())!;
-  // The right side, right beside the face: near its lower end and further up.
-  const red = async (up: number) => {
-    const shot = await page.screenshot({ clip: { x: Math.round(x + 1.015 * width), y: Math.round(y + height - up * width), width: 1, height: 1 } });
+  // The right side at its lower end: how much darker it is than further up, `out` stone widths beside the face.
+  const red = async (out: number, up: number) => {
+    const shot = await page.screenshot({ clip: { x: Math.round(x + (1 + out) * width), y: Math.round(y + height - up * width), width: 1, height: 1 } });
     return page.evaluate(async (shot) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
       const ctx = new OffscreenCanvas(1, 1).getContext('2d')!;
@@ -1159,7 +1159,9 @@ test('the corner shade of a selected stone runs along the slant from the face on
       return ctx.getImageData(0, 0, 1, 1).data[0];
     }, shot.toString('base64'));
   };
-  expect((await red(0.4)) - (await red(0.035))).toBeGreaterThan(30);
+  // The half that rose above the neighbours has no shade, the half between them has.
+  expect((await red(0.015, 0.4)) - (await red(0.015, 0.035))).toBeLessThan(10);
+  expect((await red(0.065, 0.4)) - (await red(0.065, 0))).toBeGreaterThan(15);
 });
 
 test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {
