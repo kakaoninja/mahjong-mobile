@@ -191,11 +191,11 @@ From top to bottom:
 
 - Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
 - The stones are real 3D bodies: rounded corners, a slightly rounded rim, one layer thick. They are drawn with WebGL (three.js).
-- One directional light from the upper left casts all shadows, on the stones and on the table, with slightly soft edges. Everything else is an even fill light.
+- One directional light from the lower right casts all shadows, on the stones and on the table, with slightly soft edges. Everything else is an even fill light.
   **There are no hand-made shadows or shades**, and no special cases for how stones lie: geometry and light alone decide. Outlines are smoothed.
 - We look straight down, but one layer up shows as a small shift up and left. So faces are never distorted, and the right and bottom sides of the stones show.
-  These sides are turned away from the light; the bottom one is a little darker. *(default)*
-- A picture is only drawn when something moves or changes. On a device that cannot keep up, moving pictures get a lower resolution; at rest it is always full. *(default)*
+  Both face the light; the shadows fall up and to the left.
+- A picture is only drawn when something moves or changes. The resolution is always full, also while stones move.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
   Without it, the back fills the whole stone, also while it turns over.

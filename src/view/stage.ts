@@ -34,7 +34,6 @@ import type { StoneSet } from '../game/types';
 import { K, RADIUS, RATIO, size as stoneSize } from './stone';
 import { blankFaces, drawBack, drawFaces, type Faces, type Pixels } from './stage/art';
 import { THICK, stoneGeometry } from './stage/geometry';
-import { createPace } from './stage/pace';
 import { shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
 
 export { THICK };
@@ -71,19 +70,19 @@ export interface Stage {
   setStones(set: StoneSet, faces: readonly number[]): void;
   /** null hides the stone. Marks the picture as out of date; does not draw. The pose is copied. */
   setPose(stone: number, pose: Readonly<Pose> | null): void;
-  /** Draws now if anything changed. `moving`: an animation runs, so the resolution may drop on slow devices. */
-  render(moving: boolean): void;
+  /** Draws now if anything changed. */
+  render(): void;
   /** Resolves once faces and backs for the current stones, look and size are drawn; the stage draws itself again then. A later call that needs new ones replaces it. */
   readonly ready: Promise<void>;
   dispose(): void;
 }
 
 /*
- * The light. One direction, from the upper left, and an even fill that is stronger from above and a little from the top right.
+ * The light. One direction, from the lower right, and an even fill that is stronger from above and a little from the top right.
  * The strengths are linear light; a lit level face gets exactly 1, so its colours stay as they are.
  */
-/** How far the shadow of a stone falls to the right and down for each layer of height, in stone widths. */
-const CAST = [0.12, 0.11] as const;
+/** How far the shadow of a stone falls to the right and down for each layer of height, in stone widths: negative, so to the left and up. There it only shows as far as it is longer than K. */
+const CAST = [-0.18, -0.18] as const;
 /** What a level face gets in the shadow. */
 const FILL_UP = 0.46;
 /** How much more the fill is where it comes from than on a surface at right angles to that. */
@@ -91,7 +90,7 @@ const FILL_SLOPE = 0.2;
 const FILL_AXIS = new Vector3(0.45, -0.35, 1).normalize();
 /** The fill is a little warm, or ivory looks like grey dirt in the shadow. */
 const FILL_COLOUR = [1.03, 1, 0.88];
-/** The side in full light, and as it shows at the right of a resting selected stone. Right and bottom only get fill. */
+/** The side in full light, and as it shows at the right of a resting selected stone. */
 const SIDE = '#ecdab0';
 const SELECTED_SIDE = '#b47f22';
 const RING = '#f2b63c';
@@ -108,15 +107,14 @@ const DEPTH_LAYERS = [-4, 1000] as const;
 /** Boards up to this many layers high are shaded up to the edge of the canvas. */
 const HIGHEST = 10;
 
-/** Device pixels per css px: more do not show, and fewer look too blurred even while stones move. */
+/** Device pixels per css px: more do not show. */
 const MAX_SCALE = 3;
-const LOWEST_SCALE = 0.5;
 
 const light = new Vector3(-CAST[0] / THICK, -CAST[1] / THICK, 1).normalize();
 const fill = FILL_UP - FILL_SLOPE * FILL_AXIS.z;
 const sun = FILL_COLOUR.map((c) => (1 - FILL_UP * c) / light.z);
 /** What the right side of a resting stone gets. */
-const atRight = FILL_COLOUR.map((c) => Math.sqrt((fill + FILL_SLOPE * FILL_AXIS.x) * c));
+const atRight = FILL_COLOUR.map((c, i) => Math.sqrt((fill + FILL_SLOPE * FILL_AXIS.x) * c + Math.max(light.x, 0) * sun[i]!));
 
 const float = (n: number) => n.toFixed(6);
 const vec = (...n: number[]) => `vec${n.length}(${n.map(float).join(', ')})`;
@@ -194,6 +192,7 @@ export function createStage(): Stage {
     scale: { value: 1 },
     size: { value: new Vector2(1, 1) },
     depthRange: { value: new Vector2(0, 1) },
+    shadowOrigin: { value: new Vector2(0, 0) },
     shadowSize: { value: new Vector2(1, 1) },
     shadowTop: { value: 1 },
     shadowTexels: { value: new Vector2(1, 1) },
@@ -252,7 +251,6 @@ export function createStage(): Stage {
   let width = 0;
   let height = 0;
   let w = 1;
-  let share = 1;
   let capacity = 0;
   let poses = new Float32Array(0);
   const next = new Float32Array(FIELDS);
@@ -261,7 +259,6 @@ export function createStage(): Stage {
   const isAbove = (a: number, b: number) => heightOf(a) - heightOf(b);
   const heightOf = (s: number) => poses[s * FIELDS + 2]! + poses[s * FIELDS + 5]!;
 
-  const pace = createPace(!fast);
   /** What is out of date. */
   let picture = true;
   let shadows = true;
@@ -315,7 +312,7 @@ export function createStage(): Stage {
     }
     await alive;
     if (mine !== token) return ready;
-    draw(share);
+    draw();
   }
   function reload() {
     if (width > 0) ready = load();
@@ -348,8 +345,8 @@ export function createStage(): Stage {
     const left = poses[at]!;
     const top = poses[at + 1]!;
     // How far the stone or its shadow can show beyond the place of its face.
-    const reach = (2 + (K + CAST[0]) * (Math.max(0, poses[at + 2]!) + 1)) * w;
-    return left < width + w && top < height + w && left + reach > 0 && top + reach > 0;
+    const [x, y] = CAST.map((c) => (K + c) * (Math.max(0, poses[at + 2]!) + 1) * w) as [number, number];
+    return left + Math.min(x, 0) < width + w && top + Math.min(y, 0) < height + w && left + Math.max(x, 0) + 2 * w > 0 && top + Math.max(y, 0) + 2 * w > 0;
   }
   function put(b: Batch, i: number, s: number) {
     const at = s * FIELDS;
@@ -371,13 +368,8 @@ export function createStage(): Stage {
     b.place.needsUpdate = b.state.needsUpdate = true;
   }
 
-  /** `at`: share of the full resolution. */
-  function draw(at: number) {
+  function draw() {
     if (width === 0 || disposed || renderer.getContext().isContextLost()) return;
-    if (at !== share) {
-      share = at;
-      fit();
-    }
     if (!picture && !shadows) return;
     arrange();
     if (shadows) {
@@ -391,9 +383,9 @@ export function createStage(): Stage {
 
   /** Gives the canvas its device pixels. */
   function fit() {
-    const [cw, ch] = [Math.ceil(width * px.scale * share), Math.ceil(height * px.scale * share)];
+    const [cw, ch] = [Math.ceil(width * px.scale), Math.ceil(height * px.scale)];
     renderer.setSize(cw, ch, false);
-    uniforms.scale.value = px.scale * share;
+    uniforms.scale.value = px.scale;
     picture = true;
   }
 
@@ -434,8 +426,11 @@ export function createStage(): Stage {
       uniforms.size.value.set(width, height);
       uniforms.depthRange.value.set(DEPTH_LAYERS[0] * THICK * w, DEPTH_LAYERS[1] * THICK * w);
       uniforms.shadowTop.value = SHADOW_LAYERS * THICK * w;
-      const [sw, sh] = CAST.map((c, i) => Math.ceil(((i === 0 ? width : height) / w + (K + c) * HIGHEST) * SHADOW_TEXELS)) as [number, number];
+      // Shadows lie beside what is seen: further right or down, or further left or up, by the height of the board.
+      const beside = CAST.map((c) => (K + c) * HIGHEST);
+      const [sw, sh] = beside.map((b, i) => Math.ceil(((i === 0 ? width : height) / w + Math.abs(b)) * SHADOW_TEXELS)) as [number, number];
       shadowMap.setSize(sw, sh);
+      uniforms.shadowOrigin.value.set(Math.min(beside[0]!, 0) * w, Math.min(beside[1]!, 0) * w);
       uniforms.shadowTexels.value.set(sw, sh);
       uniforms.shadowSize.value.set(sw, sh).multiplyScalar(w / SHADOW_TEXELS);
       shadows = true;
@@ -482,11 +477,7 @@ export function createStage(): Stage {
         else shadows = true;
       }
     },
-    render(moving) {
-      if (moving) pace.frame(performance.now());
-      else pace.rest();
-      draw(moving ? Math.max(pace.share, Math.min(1, LOWEST_SCALE / px.scale)) : 1);
-    },
+    render: draw,
     dispose() {
       disposed = true;
       revive();

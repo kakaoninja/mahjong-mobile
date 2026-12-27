@@ -366,8 +366,7 @@ export function createTable(
     }
     if (landing !== null && !motions.busy(landing)) landing = null;
     const moving = motions.busy() || peek !== null;
-    // The last picture is a still one, in full resolution.
-    stage.render(moving);
+    stage.render();
     if (moving) wake();
     else delete root.dataset.moving;
   }
@@ -703,7 +702,8 @@ export function createTable(
       if (p.kind === 'board' && p.tappable) beginPeek(p.stone);
     }
     if (peek === null) return;
-    motions.rest(peek, { dx: p.dx, dy: p.dy });
+    // On whole device pixels, or its face blurs.
+    motions.rest(peek, { dx: snap(p.dx), dy: snap(p.dy) });
     refresh();
   }
 

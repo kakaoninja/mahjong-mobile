@@ -29,10 +29,11 @@ vec3 inWorld(vec3 p) {
 
 /** Where a point of the world lies in the shadow map, 0 to 1 each. */
 const TO_SHADOW = `
+uniform vec2 shadowOrigin; // px
 uniform vec2 shadowSize; // px
 uniform float shadowTop; // px
 vec3 toShadow(vec3 p) {
-  return vec3((p.xy + SLOPE * p.z) / shadowSize, 1.0 - p.z / shadowTop);
+  return vec3((p.xy + SLOPE * p.z - shadowOrigin) / shadowSize, 1.0 - p.z / shadowTop);
 }
 `;
 
@@ -54,7 +55,7 @@ uniform float shadowBias;
 /** slope: how steeply the surface falls away in the shadow map, in px of height per px. The blur then reaches parts of it that are nearer to the light. */
 float lit(vec3 at, float slope) {
   // Only stones far above the board get there.
-  if (max(at.x, at.y) > 1.0) return 1.0;
+  if (max(at.x, at.y) > 1.0 || min(at.x, at.y) < 0.0) return 1.0;
   float ref = at.z - shadowBias * (1.0 + min(slope * BLUR_BIAS, 8.0));
   vec2 uv = at.xy * shadowTexels;
   vec2 base = floor(uv + 0.5);

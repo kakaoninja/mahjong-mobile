@@ -7,11 +7,10 @@ import type { Settings } from './storage';
 
 /** Stones on the start screen. */
 const COUNT = 20;
-/** Free room at the left and the top of the screen, in px, beside the safe areas. */
+/** Free room at the edges of the screen, in px, beside the safe areas. */
 const MARGIN = 24;
-/** How far the shadow of a stone on the top layer can reach beyond its side, in stone widths, and the blur beyond that, in px: this much stays free at the right and the bottom. */
-const SHADOW = 0.47;
-const BLUR = 5;
+/** How far the shadow of a stone on the top layer can show beyond its face at the left and the top, with its soft edge, in stone widths: at least this much stays free there. */
+const SHADOW = 0.4;
 /** Chance of each layer, from the bottom. At most three layers. */
 const LAYER_WEIGHTS = [0.6, 0.3, 0.1];
 /** One stone in this many turns when upside-down stones are on. Counted, not drawn by chance: with 20 stones chance strays far from a third. */
@@ -97,13 +96,13 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     const w = Math.min(72, Math.max(44, Math.min(W, H) * 0.15));
     // The top layer is drawn up and left by two layers' shift: the free area starts that much inside.
     const lift = 2 * K * w;
-    const used = MARGIN + lift + SHADOW * w + BLUR;
+    const before = Math.max(MARGIN, SHADOW * w) + lift;
     return {
       w,
-      x0: padL + MARGIN + lift,
-      y0: top + MARGIN + lift,
-      fw: W - used - w * (1 + E),
-      fh: H - used - w * (RATIO + E),
+      x0: padL + before,
+      y0: top + before,
+      fw: W - before - MARGIN - w * (1 + E),
+      fh: H - before - MARGIN - w * (RATIO + E),
     };
   }
 

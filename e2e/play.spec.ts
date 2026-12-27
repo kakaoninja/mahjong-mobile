@@ -833,9 +833,9 @@ test.describe('animations', () => {
 });
 
 test.describe('light', () => {
-  test('an upper stone shades the face right of and below it, and no other part', async ({ page }) => {
-    // White dragons: blank faces. Four stones on the table, one in the layer above, over the upper left one.
-    const positions: Position[] = [[1, 0, 0], [0, 0, 0], [0, 2, 0], [0, 0, 2], [0, 2, 2]];
+  test('an upper stone shades the faces left of and above it, and no other part', async ({ page }) => {
+    // White dragons: blank faces. Four stones on the table, one in the layer above, over the lower right one.
+    const positions: Position[] = [[1, 2, 2], [0, 0, 0], [0, 2, 0], [0, 0, 2], [0, 2, 2]];
     const base = seedGame({ faces: [31, 31, 31, 31, 0] });
     await open(page, { ...base, deal: { ...base.deal, positions } });
     await waitLanded(page);
@@ -847,11 +847,11 @@ test.describe('light', () => {
       const at = (Math.round((b.y + y * b.width) * scale) * shot.width + Math.round((b.x + x * b.width) * scale)) * 4;
       return shot.data[at] + shot.data[at + 1] + shot.data[at + 2];
     };
-    const open3 = [await light(0, 0.5, 0.6), await light(0, 0.9, 1.2), await light(2, 0.6, 0.7), await light(2, 0.9, 1.2), await light(3, 0.5, 0.7), await light(3, 0.9, 1.2)];
+    const open3 = [await light(0, 0.5, 0.6), await light(0, 0.1, 0.2), await light(1, 0.5, 0.7), await light(2, 0.5, 0.7), await light(2, 0.1, 0.2), await light(3, 0.5, 0.7), await light(3, 0.1, 0.2)];
     expect(Math.max(...open3) - Math.min(...open3), 'faces in the light all look the same').toBeLessThan(6);
-    // The upper stone's side reaches just to the edge of its neighbours. The shadow lies beside it.
-    expect(await light(2, 0.04, 0.8), 'right of it').toBeLessThan(open3[0] - 40);
-    expect(await light(3, 0.6, 0.04), 'below it').toBeLessThan(open3[0] - 40);
+    // The upper stone covers the last 0.09 of its neighbours. The shadow lies beside it.
+    expect(await light(3, 0.88, 0.8), 'left of it').toBeLessThan(open3[0] - 40);
+    expect(await light(2, 0.5, 1.21), 'above it').toBeLessThan(open3[0] - 40);
   });
 });
 

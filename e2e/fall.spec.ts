@@ -33,13 +33,6 @@ for (const deviceScaleFactor of [1, 2.625]) {
       test.use({ deviceScaleFactor, viewport: { width: 480, height: 640 } });
 
       test(`${name}: the fourth stone in the holder starts the fall, and no stone changes its place at that moment`, async ({ page }, testInfo) => {
-        // Test machines have no graphics card. The stage then draws moving stones less sharp, which would hide a shift: keep that from it.
-        await page.addInitScript(() => {
-          const getContext = HTMLCanvasElement.prototype.getContext as (type: string, options?: object) => RenderingContext | null;
-          HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: object) {
-            return getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false });
-          } as typeof HTMLCanvasElement.prototype.getContext;
-        });
         const hideResult = () => page.addStyleTag({ content: '.result { display: none !important; }' });
         // The same board at rest, with the four stones in the holder.
         await open(page, game([...positions], [...toHolder]));
