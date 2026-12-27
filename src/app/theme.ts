@@ -1,16 +1,15 @@
 import { BACKS, applyLook } from '../art/backs';
-import { E, RATIO, createPiece, style } from '../view/stone';
-import type { Piece } from '../view/stone';
+import { E, RATIO, createStone } from '../view/stone';
 import type { Settings } from './storage';
 
 /** The settings these controls show and change: the backs, the backface padding and the selection highlight. */
 type ThemeSettings = Pick<Settings, 'back' | 'padding' | 'highlight'>;
 
-/** A swatch: the stone is 28 px wide, in a 38 x 44 px target. It is centred with its visible edge on the right and bottom (and the 1 px line round that). */
+/** A swatch: the stone is 28 px wide, in a 38 x 44 px target. It is centred with its visible edge on the right and bottom. */
 const STONE_W = 28;
 const TARGET_W = 38;
 const TARGET_H = 44;
-const EDGE = E * STONE_W + 1;
+const EDGE = E * STONE_W;
 const STEP: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
 export interface Theme {
@@ -19,15 +18,15 @@ export interface Theme {
 }
 
 /** A small back stone for a swatch, placed in its target. */
-function createSwatch(): Piece {
-  const piece = createPiece(0, null, 'back');
-  style(piece, {
+function createSwatch(): HTMLElement {
+  const el = createStone(0, null, 'back');
+  Object.assign(el.style, {
     width: `${STONE_W}px`,
     height: `${RATIO * STONE_W}px`,
     left: `${(TARGET_W - STONE_W - EDGE) / 2}px`,
     top: `${(TARGET_H - RATIO * STONE_W - EDGE) / 2}px`,
   });
-  return piece;
+  return el;
 }
 
 /** The arrow keys move the choice within a radio group, round its ends. */
@@ -55,8 +54,7 @@ export function createTheme(panel: HTMLElement, change: <K extends keyof ThemeSe
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-label', label);
     button.dataset.backChoice = id;
-    const piece = createSwatch();
-    button.append(piece.shadow, piece.el);
+    button.append(createSwatch());
     backs.append(button);
     button.addEventListener('click', () => change('back', id));
     return { id, button };

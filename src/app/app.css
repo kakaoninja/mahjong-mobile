@@ -199,11 +199,11 @@ a:focus-visible {
   margin-left: auto;
 }
 
-/* The stone with its visible edge: 1.09 stones wide, 1.42 high, and the 1 px line round that. */
+/* The stone with its visible edge: 1.09 stones wide, 1.42 high. */
 .sets .swatch {
   position: relative;
-  width: calc(var(--stone) * 1.09 + 1px);
-  height: calc(var(--stone) * 1.4233 + 1px);
+  width: calc(var(--stone) * 1.09);
+  height: calc(var(--stone) * 1.4233);
 }
 
 .backs button {

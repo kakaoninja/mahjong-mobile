@@ -1,6 +1,6 @@
 import { faceUrls } from '../art/faces';
 import type { StoneSet } from '../game/types';
-import { RATIO, createPiece, style } from '../view/stone';
+import { RATIO, createStone } from '../view/stone';
 
 const SHOWN = 3;
 /** The white dragon is a blank stone in both sets, so it shows nothing of them. */
@@ -47,9 +47,9 @@ export function createStoneSets(row: HTMLElement, choose: (stoneSet: StoneSet) =
       ...sample(set).map((face) => {
         const cell = document.createElement('span');
         cell.className = 'swatch';
-        const piece = createPiece(0, faceUrls[set][face], 'face');
-        style(piece, { width: 'var(--stone)', height: `calc(var(--stone) * ${RATIO})`, left: '0', top: '0' });
-        cell.append(piece.shadow, piece.el);
+        const el = createStone(0, faceUrls[set][face], 'face');
+        Object.assign(el.style, { width: 'var(--stone)', height: `calc(var(--stone) * ${RATIO})`, left: '0', top: '0' });
+        cell.append(el);
         return cell;
       }),
     );

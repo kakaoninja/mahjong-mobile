@@ -34,7 +34,7 @@ for (const deviceScaleFactor of [1, 2.625]) {
         const held: (() => void)[] = [];
         Element.prototype.animate = function (frames, options) {
           const o = options as KeyframeAnimationOptions;
-          if (o.fill !== 'forwards' || (o.duration !== 800 && o.duration !== 150)) return animate.call(this, frames, options);
+          if (o.fill !== 'forwards' || o.duration !== 800) return animate.call(this, frames, options);
           held.push(() => {
             animate.call(this, frames, { ...o, delay: 0 }).playbackRate = 1e-6;
           });
@@ -53,8 +53,7 @@ for (const deviceScaleFactor of [1, 2.625]) {
       await waitLanded(page);
 
       const before = await page.screenshot();
-      // Three for each stone: the stone, its shadow and its outline.
-      expect(await page.evaluate(() => (window as unknown as FallWindow).startFall())).toBe(3 * game.deal.positions.length);
+      expect(await page.evaluate(() => (window as unknown as FallWindow).startFall())).toBe(game.deal.positions.length);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const after = await page.screenshot();
       await testInfo.attach('before', { body: before, contentType: 'image/png' });

@@ -1,8 +1,3 @@
-:root {
-  --ivory-side: #b7a77f;
-  --selected-side: #b47f22;
-}
-
 .table {
   position: relative;
   /* Keeps the z-indexes of the stones inside the table, so they never cover the result panel or the menu button. */
@@ -32,132 +27,13 @@
   pointer-events: none;
 }
 
-/* Stones and shadows always have a layer of their own. If they only got it with an animation, they would shift by a part of a pixel when it starts or ends. */
-.stone,
-.shadow {
-  will-change: transform, translate;
-}
-
-.tight {
-  will-change: opacity;
-}
-
-/* The lower the layer of a stone (--dark, see shadeSides), the darker its side: a cheap stand-in for ambient occlusion. */
-.stone,
-.shadow {
-  /* The side at its bottom edge, and where it meets the face. */
-  --side: color-mix(in srgb, #000 var(--dark, 0%), var(--ivory-side));
-  --side-top: color-mix(in srgb, #000 var(--dark-top, 0%), var(--ivory-side));
-  --short: 0.16;
-}
-
 .stone {
   position: absolute;
   left: 0;
   top: 0;
-}
-
-/* Lies under its stone, in the layer below: a shadow never darkens stones of its own layer. */
-.shadow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
-
-.cast,
-.tight {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-/* The soft shadows fall on the layer directly below only (see shadeSides). */
-.soft,
-.tight::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-/*
- * The wide soft shadow. It stays the same while a stone flies or falls.
- * It has the outline of the whole stone, a little larger: the shadow of the face and that of the back, each 35% dark.
- * A part of the face's shadow (::before) starts one device pixel (--dot) further out. So the gradient levels off at the edge of the stone; at its full steepness, the last pixel looks like a dark line there.
- */
-.wide {
-  box-shadow:
-    0 0 14px 3px rgba(0, 0, 0, 0.26),
-    var(--edge, 3px) var(--edge, 3px) 14px 3px rgba(0, 0, 0, 0.35);
-}
-
-.wide::before {
-  content: '';
-  position: absolute;
-  inset: calc(-1 * var(--dot, 1px));
-  border-radius: calc(var(--radius) + var(--dot, 1px));
-  box-shadow: 0 0 14px calc(3px - var(--dot, 1px)) rgba(0, 0, 0, 0.1);
-}
-
-/*
- * Classic: a lifted stone also throws a dark shadow on the strip of the stone under it that shows beside it.
- * While it is selected, that is an element of its own on the stone below (.strip): it stays until a deselected stone has come down over it.
- * A stone that is dragged or removed takes it along as a part of its shadow, but not on the neighbours in its own layer (--cut).
- */
-.strip {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
-
-.shadow.lifted:not(.laid) .cast::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  clip-path: var(--cut, none);
-}
-
-.strip,
-.shadow.lifted:not(.laid) .cast::after {
-  border-radius: var(--radius);
-  /* The gradient, over an even 25% that covers the whole strip: its light end is not white. Together they are 70% at the darkest. */
-  box-shadow:
-    calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.5) calc(var(--edge, 3px) * 1.25) 0 rgba(0, 0, 0, 0.6),
-    calc(var(--edge, 3px) * 1.5 + 1px) calc(var(--edge, 3px) * 1.5 + 1px) 4px 2px rgba(0, 0, 0, 0.25);
-}
-
-/* The tight shadow, lighter at the edges of the face than round the side, and, over it, the dark line under the stone's side: in an own element, so that they can fade without a repaint. */
-.close {
-  box-shadow:
-    0 0 5px 1px rgba(0, 0, 0, 0.45),
-    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.6);
-}
-
-/* A lifted stone is only half a layer up: two thirds of that. The same share as LIFTED in stone.ts. */
-.shadow.lifted .close {
-  box-shadow:
-    0 0 5px 1px rgba(0, 0, 0, 0.3),
-    var(--edge, 3px) var(--edge, 3px) 5px 2px rgba(0, 0, 0, 0.4);
-}
-
-/*
- * The line between two layers of a pile. The short side is darker, as in .stone::after.
- * Never on the ground beside a stone (--lined and --line, see climb in stone.ts): there it would look like the edge of the stone, one pixel too far out.
- */
-.tight::after {
-  --out: calc(var(--edge, 3px) + 1px);
-  content: var(--lined, '');
-  inset: var(--out) calc(-1 * var(--out)) calc(-1 * var(--out)) var(--out);
-  background:
-    linear-gradient(
-      225deg,
-      transparent calc(50% + var(--stone) * 0.11785),
-      rgba(0, 0, 0, var(--short)) calc(50% + var(--stone) * 0.11785 + var(--radius) * 0.7)
-    ),
-    color-mix(in srgb, #000 22%, var(--side));
-  mask: var(--line, none);
+  --side: #b7a77f;
+  /* A stone always has a layer of its own. If it only got it with an animation, it would shift by a part of a pixel when that starts or ends. */
+  will-change: transform, translate;
 }
 
 .body {
@@ -165,145 +41,13 @@
   inset: 0;
   border-radius: var(--radius);
   background: #f6f0de;
-  /* Rim of the face, side of the stone (in steps, so its corners stay closed and it can darken downwards). */
+  /* Rim of the face, and the side of the stone: in steps, so that its corners stay closed. */
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.06),
-    calc(var(--edge, 3px) * 0.125) calc(var(--edge, 3px) * 0.125) 0 var(--side-top),
-    calc(var(--edge, 3px) * 0.25) calc(var(--edge, 3px) * 0.25) 0 color-mix(in srgb, var(--side) 14%, var(--side-top)),
-    calc(var(--edge, 3px) * 0.375) calc(var(--edge, 3px) * 0.375) 0 color-mix(in srgb, var(--side) 29%, var(--side-top)),
-    calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 color-mix(in srgb, var(--side) 43%, var(--side-top)),
-    calc(var(--edge, 3px) * 0.625) calc(var(--edge, 3px) * 0.625) 0 color-mix(in srgb, var(--side) 57%, var(--side-top)),
-    calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 color-mix(in srgb, var(--side) 71%, var(--side-top)),
-    calc(var(--edge, 3px) * 0.875) calc(var(--edge, 3px) * 0.875) 0 color-mix(in srgb, var(--side) 86%, var(--side-top)),
+    calc(var(--edge, 3px) * 0.25) calc(var(--edge, 3px) * 0.25) 0 var(--side),
+    calc(var(--edge, 3px) * 0.5) calc(var(--edge, 3px) * 0.5) 0 var(--side),
+    calc(var(--edge, 3px) * 0.75) calc(var(--edge, 3px) * 0.75) 0 var(--side),
     var(--edge, 3px) var(--edge, 3px) 0 var(--side);
-}
-
-/* The soft shadows and the side as pictures, once they are drawn: see pictures.ts, which adds their places and the pictures. */
-.pictured .shadow .soft,
-.pictured .shadow .soft::before {
-  box-shadow: none;
-}
-
-.pictured .soft::before {
-  content: '';
-  position: absolute;
-  border-radius: 0;
-  background-size: 100% 100%;
-}
-
-.pictured .body {
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-}
-
-.side {
-  position: absolute;
-  background-size: 100% 100%;
-  pointer-events: none;
-}
-
-/*
- * The light comes from the left: the short bottom side is a little darker than the long right one (--short).
- * The shape is the bottom side, between the slants at its two ends. It fades in round the right corner:
- * the slant there lies (4/3 - 1) / (2 * sqrt(2)) stone widths past the middle of the gradient.
- */
-.stone::after {
-  --out: var(--edge, 3px);
-  content: '';
-  position: absolute;
-  inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
-  background: linear-gradient(
-    225deg,
-    transparent calc(50% + var(--stone) * 0.11785),
-    rgba(0, 0, 0, var(--short)) calc(50% + var(--stone) * 0.11785 + var(--radius) * 0.7)
-  );
-  clip-path: polygon(
-    calc(var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
-    calc(var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
-    var(--radius) calc(100% - var(--out)),
-    calc(100% - var(--out) - var(--radius)) calc(100% - var(--out)),
-    calc(100% - var(--out) - var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
-    calc(100% - var(--out) - var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
-    calc(100% - var(--radius) * 0.293) calc(100% - var(--radius) * 0.293),
-    calc(100% - var(--radius) * 0.617) calc(100% - var(--radius) * 0.076),
-    calc(100% - var(--radius)) 100%,
-    calc(var(--out) + var(--radius)) 100%,
-    calc(var(--out) + var(--radius) * 0.617) calc(100% - var(--radius) * 0.076),
-    calc(var(--out) + var(--radius) * 0.293) calc(100% - var(--radius) * 0.293)
-  );
-  pointer-events: none;
-}
-
-/*
- * The soft shadow beside a stone climbs up its side too: darkest where the side meets the ground, on the right and at the bottom.
- * These are the shadows of the base in .close and .wide, turned inwards. We look down at the side from an angle: a stone is 0.2 stone widths thick, but only 0.09 of that show (THICK and E in the code).
- * So the shadow reaches less far on the side than on the ground, by the same share (--climb).
- * The box is the face and the side, and the face is cut out. The last pixel of the side is a little darker still: that line is the edge of the stone, and nothing of it is drawn beyond. At the upper right and lower left corners, the shade is cut along the slants.
- * The shadows are shifted along the slants, so they follow the edge round the corner.
- * Only stones with ground beside them have it (--climbs), and --ground leaves out the parts of the side without: see climb in stone.ts.
- */
-.stone::before {
-  --climb: calc(0.09 / 0.2);
-  --out: var(--edge, 3px);
-  --slant: calc(var(--radius) + var(--out));
-  content: var(--climbs, none);
-  position: absolute;
-  z-index: 1;
-  inset: 0 calc(-1 * var(--out)) calc(-1 * var(--out)) 0;
-  border-radius: 0 var(--slant) var(--radius) var(--slant);
-  /* The long right side is lighter than the short one. So that its edge stands out from the shadow beside it just as well, it gets as dark there over its last pixels. Shifted down, that leaves the short side as it is. */
-  box-shadow:
-    inset -1px -1px 0 rgba(0, 0, 0, 0.16),
-    inset -1px 2px 3px rgba(0, 0, 0, 0.2),
-    inset calc(-2px * var(--climb) + 1.5px) calc(-2px * var(--climb) + 1.5px) calc(5px * var(--climb)) rgba(0, 0, 0, 0.6),
-    inset calc(-3px * var(--climb) + 1.5px) calc(-3px * var(--climb) + 1.5px) calc(14px * var(--climb)) rgba(0, 0, 0, 0.35);
-  clip-path: polygon(
-    calc(100% - var(--out) - var(--radius) * 0.293) calc(var(--radius) * 0.293),
-    calc(100% - var(--out) - var(--radius) * 0.076) calc(var(--radius) * 0.617),
-    calc(100% - var(--out)) var(--radius),
-    calc(100% - var(--out)) calc(100% - var(--out) - var(--radius)),
-    calc(100% - var(--out) - var(--radius) * 0.076) calc(100% - var(--out) - var(--radius) * 0.617),
-    calc(100% - var(--out) - var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
-    calc(100% - var(--out) - var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
-    calc(100% - var(--out) - var(--radius)) calc(100% - var(--out)),
-    var(--radius) calc(100% - var(--out)),
-    calc(var(--radius) * 0.617) calc(100% - var(--out) - var(--radius) * 0.076),
-    calc(var(--radius) * 0.293) calc(100% - var(--out) - var(--radius) * 0.293),
-    calc(var(--out) + var(--radius) * 0.293) calc(100% - var(--radius) * 0.293),
-    calc(var(--out) + var(--radius) * 0.617) calc(100% - var(--radius) * 0.076),
-    calc(var(--out) + var(--radius)) 100%,
-    100% 100%,
-    100% calc(var(--out) + var(--radius)),
-    calc(100% - var(--radius) * 0.076) calc(var(--out) + var(--radius) * 0.617),
-    calc(100% - var(--radius) * 0.293) calc(var(--out) + var(--radius) * 0.293)
-  );
-  mask: var(--ground, none);
-  pointer-events: none;
-}
-
-/* The shadows of neighbours on a lifted stone or on the side of a pile: see shadeOver in stone.ts. */
-.shade {
-  position: absolute;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius);
-  pointer-events: none;
-}
-
-/* A turning stone has walls of its own. */
-.stone:has(> .solid)::before,
-.stone:has(> .solid)::after {
-  content: none;
-}
-
-/* The shade at the corners where stones meet, on the side of the stone only: see crease in stone.ts. */
-.body::before {
-  content: '';
-  position: absolute;
-  inset: 0 calc(-1px - var(--edge, 3px)) calc(-1px - var(--edge, 3px)) 0;
-  background: var(--crease, none);
-  clip-path: var(--ring, none);
-  pointer-events: none;
 }
 
 .face {
@@ -361,18 +105,16 @@
 .wall {
   left: 50%;
   top: 50%;
-  background: color-mix(in srgb, #000 calc(var(--turned, 0) * var(--short) * 100%), var(--side));
+  background: var(--side);
 }
 
-.body:has(+ .solid),
-.side:has(~ .solid) {
+.body:has(+ .solid) {
   visibility: hidden;
 }
 
-/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed as the ivory's side is. Only with the selection highlight on (the app's data-highlight); off, a selected stone only lifts. */
+/* Classic: the selected stone's outline runs round its face, flush with its edge and never outside it. Its side has the same colour, dimmed. Only with the selection highlight on (the app's data-highlight); off, a selected stone only lifts. */
 [data-highlight='on'] .stone[data-selected] {
-  --side: var(--selected-side);
-  --side-top: var(--selected-side);
+  --side: #b47f22;
 }
 
 [data-highlight='on'] .stone[data-selected] .body::after {

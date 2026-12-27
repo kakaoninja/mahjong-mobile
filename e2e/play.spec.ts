@@ -476,7 +476,7 @@ test.describe('start and end animation', () => {
       const held: (() => void)[] = [];
       Element.prototype.animate = function (frames, options) {
         const { duration, fill } = options as KeyframeAnimationOptions;
-        if (fill !== 'forwards' || (duration !== 800 && duration !== 150)) return animate.call(this, frames, options);
+        if (fill !== 'forwards' || duration !== 800) return animate.call(this, frames, options);
         held.push(() => {
           const a = animate.call(this, frames, { ...(options as KeyframeAnimationOptions), delay: 0 });
           a.pause();
@@ -493,8 +493,7 @@ test.describe('start and end animation', () => {
     await page.addStyleTag({ content: '.result { display: none !important; }' });
 
     const before = await page.screenshot();
-    // Three for each of the 8 stones: the stone, its shadow and its outline.
-    expect(await page.evaluate(() => (window as unknown as { startFall(): number }).startFall())).toBe(24);
+    expect(await page.evaluate(() => (window as unknown as { startFall(): number }).startFall())).toBe(8);
     const after = await page.screenshot();
     const largest = await page.evaluate(
       async (shots) => {
@@ -543,21 +542,6 @@ test.describe('start and end animation', () => {
     expect(await page.$$eval('.table-host .stone', (els) => els.filter((el) => el.getAnimations().length > 0).length)).toBe(0);
   });
 
-  test('once landed, every stone has the same shades as after a reload', async ({ page }) => {
-    await openShelf(page);
-    // The shades are drawn a few stones at a time during the flight, so none may be left out.
-    const shades = () =>
-      page.$$eval('.table-host .stone, .table-host .soft, .table-host .shade', (els) =>
-        els.map((el) => ['--dark-top', '--dark', '--crease', '--ring', 'clip-path', 'box-shadow'].map((name) => (el as HTMLElement).style.getPropertyValue(name)).join('|')),
-      );
-    await page.click('[data-level="extreme"]');
-    await page.waitForFunction(() => document.getAnimations().length === 0);
-    const landed = await shades();
-    await page.reload();
-    await expect(liveStones(page)).toHaveCount(144);
-    expect(landed).toEqual(await shades());
-  });
-
   test('taps and drags do nothing until the last stone has landed', async ({ page }) => {
     await openShelf(page);
     await level(page, 'Easy').click();
@@ -582,7 +566,7 @@ test.describe('start and end animation', () => {
   });
 
   for (const kind of ['start', 'end'] as const) {
-    test(`in the ${kind} animation stones and shadows keep their z level, and each shadow stays on its stone`, async ({ page }) => {
+    test(`in the ${kind} animation stones keep their z level`, async ({ page }) => {
       await openShelf(page);
       await level(page, 'Hard').click();
       await waitLanded(page);
@@ -604,38 +588,22 @@ test.describe('start and end animation', () => {
       }
       const seen = await page.evaluate(() => {
         const stones = [...document.querySelectorAll<HTMLElement>('.table-host .stone')];
-        const shadows = stones.map((el) => el.previousElementSibling as HTMLElement);
         const all = document.getAnimations();
         for (const a of all) a.pause();
         const end = Math.max(...all.map((a) => Number(a.effect!.getComputedTiming().endTime)));
-        const z = () => [...stones, ...shadows].map((el) => getComputedStyle(el).zIndex).join();
-        const rest = [...stones, ...shadows].map((el) => el.style.zIndex).join();
+        const z = () => stones.map((el) => getComputedStyle(el).zIndex).join();
+        const rest = stones.map((el) => el.style.zIndex).join();
         let levels = true;
-        let apart = 0;
-        let moving = 0;
-        let jump = 0;
-        let last: number[] | null = null;
+        let moving = false;
         for (let t = 0; t < end + 10; t += 10) {
           for (const a of all) a.currentTime = t;
           if (z() !== rest) levels = false;
-          stones.forEach((el, i) => {
-            const a = el.getBoundingClientRect();
-            const b = shadows[i].getBoundingClientRect();
-            apart = Math.max(apart, Math.abs(a.left - b.left), Math.abs(a.top - b.top));
-            if (getComputedStyle(el).translate !== 'none') moving++;
-          });
-          const tight = shadows.map((el) => Number(getComputedStyle(el.querySelector('.tight')!).opacity));
-          if (last) for (let i = 0; i < tight.length; i++) jump = Math.max(jump, Math.abs(tight[i] - last[i]));
-          last = tight;
+          if (stones.some((el) => getComputedStyle(el).translate !== 'none')) moving = true;
         }
-        return { levels, apart, moving: moving > 0, jump, last: [...new Set(last)] };
+        return { levels, moving };
       });
       expect(seen.moving).toBe(true);
       expect(seen.levels, 'z levels as at rest').toBe(true);
-      expect(seen.apart, 'px between a stone and its shadow').toBeLessThan(0.1);
-      // The dark outline and the tight shadow fade; nothing is switched on or off at once.
-      expect(seen.jump).toBeLessThan(0.1);
-      expect(seen.last).toEqual([kind === 'end' ? 0 : 1]);
     });
   }
 
@@ -683,19 +651,17 @@ test.describe('start and end animation', () => {
     await open(page, seedGame({ faces: [0, 1, 2], spread: true }));
     await tap(stone(page, 0));
     const levels = await stone(page, 0).evaluate(async (el) => {
-      const seen = new Set<string>();
+      const seen = new Set<number>();
       const start = performance.now();
       while (performance.now() - start < 400) {
-        seen.add(`${getComputedStyle(el).zIndex}/${getComputedStyle(el.previousElementSibling!).zIndex}`);
+        seen.add(Number(getComputedStyle(el).zIndex));
         await new Promise(requestAnimationFrame);
       }
       return [...seen];
     });
-    // One level for the whole glide: the stone's own and its shadow's, one below, both above a stone in the highest layer of any board.
+    // One level for the whole glide, above a stone in the highest layer of any board.
     expect(levels).toHaveLength(1);
-    const [own, shadow] = levels[0].split('/').map(Number);
-    expect(shadow).toBe(own - 1);
-    expect(shadow).toBeGreaterThan(6 * 1000);
+    expect(levels[0]).toBeGreaterThan(6 * 1000);
   });
 });
 
@@ -820,12 +786,12 @@ test.describe('upside-down pairs', () => {
   });
 });
 
-/** Samples the 3D stone and its shadow on every frame of its flip: the centre of both, and the width of the side that shows, in stone widths. */
+/** Samples the 3D stone on every frame of its flip: its centre, and the width of the side that shows, in stone widths. */
 async function sampleFlip(page: Page, s: number, act: () => Promise<void>) {
   const samples = page.evaluate(
     (s) =>
-      new Promise<{ stone: [number, number][]; shadow: number[]; wall: number[] }>((resolve) => {
-        const out = { stone: [] as [number, number][], shadow: [] as number[], wall: [] as number[] };
+      new Promise<{ stone: [number, number][]; wall: number[] }>((resolve) => {
+        const out = { stone: [] as [number, number][], wall: [] as number[] };
         const t0 = performance.now();
         const step = () => {
           const el = document.querySelector<HTMLElement>(`.table-host [data-stone="${s}"]`);
@@ -838,8 +804,6 @@ async function sampleFlip(page: Page, s: number, act: () => Promise<void>) {
               mid(parts.map((r) => r.left), parts.map((r) => r.right)) - (box.x + box.width / 2 + 0.045 * box.width),
               mid(parts.map((r) => r.top), parts.map((r) => r.bottom)) - (box.y + box.height / 2 + 0.045 * box.width),
             ]);
-            const cast = el.previousElementSibling!.querySelector('.cast')!.getBoundingClientRect();
-            out.shadow.push(cast.x + cast.width / 2 - (box.x + box.width / 2));
             out.wall.push(el.querySelector('.wall')!.getBoundingClientRect().width / box.width);
           } else if (out.stone.length > 0) return resolve(out);
           if (performance.now() - t0 > 2000) return resolve(out);
@@ -853,23 +817,22 @@ async function sampleFlip(page: Page, s: number, act: () => Promise<void>) {
   return samples;
 }
 
-function checkFlip({ stone, shadow, wall }: Awaited<ReturnType<typeof sampleFlip>>) {
+function checkFlip({ stone, wall }: Awaited<ReturnType<typeof sampleFlip>>) {
   expect(stone.length, 'frames sampled during the flip').toBeGreaterThanOrEqual(5);
   for (const [x, y] of stone) expect(Math.hypot(x, y), 'the stone turns around its centre').toBeLessThan(1);
-  for (const x of shadow) expect(Math.abs(x)).toBeLessThan(0.5);
   expect(Math.max(...wall), 'the side shows').toBeGreaterThan(0.15);
   expect(Math.max(...wall), 'but stays slim').toBeLessThan(0.3);
 }
 
 test.describe('animations', () => {
-  test('a flipping stone turns around its centre and shows its side, and its shadow stays under it', async ({ page }) => {
+  test('a flipping stone turns around its centre and shows its side', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 5, 6], upsideDown: [1], spread: true }));
     const samples = await sampleFlip(page, 1, () => tap(stone(page, 1)));
     await expect(stone(page, 1)).toHaveAttribute('data-side', 'face');
     checkFlip(samples);
   });
 
-  test('a stone flipped as part of a pair turns around its centre and shows its side, and its shadow stays under it', async ({ page }) => {
+  test('a stone flipped as part of a pair turns around its centre and shows its side', async ({ page }) => {
     await open(page, seedGame({ faces: [5, 5, 6], holder: [0], upsideDown: [1], spread: true }));
     const samples = await sampleFlip(page, 1, () => tap(stone(page, 1)));
     await expect(liveStones(page)).toHaveCount(1);
@@ -878,7 +841,7 @@ test.describe('animations', () => {
 
   test('a released stone glides back over all others, then has its normal z-index again', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2, 3, 4], spread: true }));
-    // Stone 1 sits at x = 4 on the bottom layer, so its normal z-index is 4 and its shadow's is -1.
+    // Stone 1 sits at x = 4 on the bottom layer, so its normal z-index is 4.
     const target = stone(page, 1);
     const start = await centre(target);
     const press = await pointerDown(page, start);
@@ -887,15 +850,13 @@ test.describe('animations', () => {
     const layers = () =>
       target.evaluate((el) => ({
         z: Number(getComputedStyle(el).zIndex),
-        shadowZ: Number(getComputedStyle(el.previousElementSibling!).zIndex),
         others: Math.max(...[...document.querySelectorAll('.stone[data-place]')].filter((o) => o !== el).map((o) => Number(getComputedStyle(o).zIndex))),
         gliding: el.getAnimations().some((a) => a instanceof CSSTransition),
       }));
     const during = await layers();
     expect(during.gliding, 'the glide is still running').toBe(true);
     expect(during.z).toBeGreaterThan(during.others);
-    expect(during.shadowZ, 'the shadow is in its own layer at once').toBe(-1);
-    await expect.poll(layers).toMatchObject({ z: 4, shadowZ: -1, gliding: false });
+    await expect.poll(layers).toMatchObject({ z: 4, gliding: false });
   });
 
   test('a released stone is back in its layer by the time it is in its place', async ({ page }) => {
@@ -927,14 +888,13 @@ test.describe('animations', () => {
     expect(seen.filter((f, i) => f.raised && inPlace[i]).length, 'frames in its place, but still raised').toBeLessThanOrEqual(1);
   });
 
-  test('after a pair is gone, there is one shadow for every stone', async ({ page }) => {
+  test('after a pair is gone, nothing of it stays on the table', async ({ page }) => {
     await open(page, seedGame({ faces: [5, 5, 6], spread: true }));
     await tap(stone(page, 0));
     await tap(stone(page, 1));
     await expect(holderStones(page)).toHaveCount(0);
     await expect(page.locator('.stone.fading')).toHaveCount(0);
     await expect(page.locator('.table-host .stone')).toHaveCount(1);
-    await expect(page.locator('.table-host .shadow')).toHaveCount(1);
   });
 });
 
@@ -958,252 +918,4 @@ test.describe('upside-down switch', () => {
     await expect(liveStones(page)).toHaveCount(120);
     await expect(page.locator('.table-host .stone[data-side="back"]')).toHaveCount(0);
   });
-});
-
-test('an upper stone shades the faces beside it; the sides darken downwards in one gradient, the same in a whole layer', async ({ page }) => {
-  // A stack of three beside a single stone.
-  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic' });
-  const game = { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 2, 0]] as const } };
-  await open(page, game);
-  await expect(liveStones(page)).toHaveCount(4);
-  const shot = (await page.screenshot()).toString('base64');
-  const { sides, near, clear } = await page.evaluate(async (shot) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${shot}`;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [img.width, img.height];
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 0, 0);
-    const scale = img.width / innerWidth;
-    /** The red value at a point of the page. */
-    const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
-    const box = (s: number) => document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
-    const single = box(3);
-    // Down across the bottom side of each stone, from the top one, clear of the outline of the stone above.
-    const sides = [2, 1, 0, 3].map((s) => [0.03, 0.045, 0.06, 0.075].map((d) => at(box(s).x + box(s).width / 2, box(s).bottom + d * box(s).width)));
-    const y = single.y + single.height / 2;
-    return { sides, near: at(single.x + 4, y), clear: at(single.right - 4, y) };
-  }, shot);
-  // One step of rounding is not a gradient.
-  expect(Math.max(...sides[0]) - Math.min(...sides[0])).toBeLessThanOrEqual(1);
-  for (const side of sides.slice(1)) {
-    for (let i = 1; i < side.length; i++) expect(side[i]).toBeLessThanOrEqual(side[i - 1]);
-    expect(side[0] - side[side.length - 1]).toBeGreaterThan(5);
-  }
-  expect(sides[1][3]).toBeGreaterThan(sides[2][3]);
-  // The single stone lies in the lowest layer too.
-  sides[2].forEach((red, i) => expect(Math.abs(red - sides[3][i])).toBeLessThanOrEqual(1));
-  expect(clear - near).toBeGreaterThan(5);
-});
-
-test('the shadow beside a stone climbs up its side from the ground, but not where the side goes on in that of a stone below', async ({ page }) => {
-  // A pile of two alone, and a stone half a stone down on two others: the upper half of its right side stands on the face of a fourth one, the lower half is flush.
-  const positions = [[0, 0, 0], [1, 0, 0], [0, 4, 0], [0, 4, 2], [0, 6, 0], [1, 4, 1]] as const;
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
-  await open(page, { ...row, deal: { ...row.deal, positions } });
-  await expect(liveStones(page)).toHaveCount(6);
-  const shot = (await page.screenshot()).toString('base64');
-  const [table, flush, half] = await page.evaluate(async (shot) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${shot}`;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [img.width, img.height];
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 0, 0);
-    const scale = img.width / innerWidth;
-    const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
-    // How much darker each side is just above its outline than near the face. The side is 0.09 stone widths wide.
-    return [0, 1, 5].map((s) => {
-      const { left, top, right, bottom, width, height } = document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
-      const across = (y: number) => at(right + 0.02 * width, y) - at(right + 0.09 * width - 2, y);
-      return { upper: across(top + 0.3 * height), lower: across(top + 0.8 * height), bottom: at(left + width / 2, bottom + 0.02 * width) - at(left + width / 2, bottom + 0.09 * width - 2) };
-    });
-  }, shot);
-  for (const drop of [half.upper, half.bottom]) expect(drop).toBeGreaterThan(15);
-  // The sides of the lower layer darken by up to 28 on their own.
-  for (const drop of [table.upper, table.lower, table.bottom]) expect(drop).toBeGreaterThan(32);
-  for (const drop of [flush.upper, flush.lower, flush.bottom, half.lower]) expect(Math.abs(drop)).toBeLessThanOrEqual(1);
-});
-
-test('on the ground, the dark line of a stone is the last pixel of its side, and only shadow lies beyond it', async ({ page }) => {
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
-  // A stone in the middle of four others, so faces lie beside both of its sides.
-  const positions = [[0, 0, 0], [0, 2, 0], [0, 0, 2], [0, 2, 2], [1, 1, 1], [0, 6, 0]] as const;
-  await open(page, { ...row, deal: { ...row.deal, positions } });
-  await expect(liveStones(page)).toHaveCount(6);
-  const shot = (await page.screenshot()).toString('base64');
-  const edges = await page.evaluate(async (shot) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${shot}`;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [img.width, img.height];
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 0, 0);
-    const scale = img.width / innerWidth;
-    const { left, top, right, bottom, width } = document.querySelector('.table-host .stone[data-stone="4"]')!.getBoundingClientRect();
-    const edge = Math.ceil(0.09 * width * scale - 0.01);
-    const at = (x: number, y: number) => {
-      const [red, , blue] = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
-      return { red, tint: blue / red };
-    };
-    const line = Math.round(scale);
-    // The last pixel of the side, the one before the line, and the first one beyond the side.
-    return [
-      [-1, -1 - line, 0].map((d) => at(right * scale + edge + d, (top + 0.35 * width) * scale)),
-      [-1, -1 - line, 0].map((d) => at((left + 0.35 * width) * scale, bottom * scale + edge + d)),
-    ];
-  }, shot);
-  for (const [last, before, beyond] of edges) {
-    expect(before.red - last.red).toBeGreaterThan(10);
-    expect(beyond.red).toBeGreaterThan(last.red);
-    // The side is brown, the shaded ivory nearly grey.
-    expect(last.tint).toBeLessThan(0.75);
-    expect(beyond.tint).toBeGreaterThan(0.85);
-  }
-});
-
-test('the shade between two piles runs on down their sides along the slant', async ({ page }) => {
-  // Two piles of three, one in front of the other.
-  const positions = [[0, 0], [0, 2]].flatMap(([x, y]) => [0, 1, 2].map((z) => [z, x, y] as const));
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
-  await open(page, { ...row, deal: { ...row.deal, positions } });
-  await expect(liveStones(page)).toHaveCount(6);
-  const shot = (await page.screenshot()).toString('base64');
-  const sides = await page.evaluate(async (shot) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${shot}`;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [img.width, img.height];
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 0, 0);
-    const scale = img.width / innerWidth;
-    const at = (x: number, y: number) => ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data[0];
-    const box = (s: number) => document.querySelector(`.table-host .stone[data-stone="${s}"]`)!.getBoundingClientRect();
-    // The right side of each stone of the pile behind, near its lower end and further up.
-    return [2, 1, 0].map((s) => {
-      const { right, bottom, width } = box(s);
-      const x = right + 0.045 * width;
-      return { near: at(x, bottom - 0.035 * width), clear: at(x, bottom - 0.4 * width) };
-    });
-  }, shot);
-  for (const { near, clear } of sides) expect(clear - near).toBeGreaterThan(10);
-});
-
-test('only stones that meet others of their layer have shaded corners, and the shade goes with those', async ({ page }) => {
-  // Two stones in a column, two more in another, and two single ones.
-  const column = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
-  const positions = [[0, 0, 0], [0, 0, 2], [0, 6, 0], [0, 6, 2], [0, 10, 0], [0, 14, 0]] as const;
-  await open(page, { ...column, deal: { ...column.deal, positions } });
-  await expect(liveStones(page)).toHaveCount(6);
-  const shaded = () =>
-    liveStones(page).evaluateAll((els) =>
-      els.filter((el) => getComputedStyle(el.querySelector('.body')!, '::before').backgroundImage !== 'none').map((el) => (el as HTMLElement).dataset.stone),
-    );
-  expect((await shaded()).sort()).toEqual(['0', '1', '2', '3']);
-  await page.locator('.table-host .stone[data-stone="2"]').click();
-  await page.locator('.table-host .stone[data-stone="3"]').click();
-  await expect(liveStones(page)).toHaveCount(4);
-  expect((await shaded()).sort()).toEqual(['0', '1']);
-});
-
-test('where two stones meet diagonally, the corner of the upper left one is shaded, but not inside a block of four', async ({ page }) => {
-  // Two piles of two that meet diagonally, and a block of four.
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2, 3, 3], mode: 'classic' });
-  const piles = [[0, 0, 0], [1, 0, 0], [0, 2, 2], [1, 2, 2]] as const;
-  const block = [[0, 6, 0], [0, 8, 0], [0, 6, 2], [0, 8, 2]] as const;
-  await open(page, { ...row, deal: { ...row.deal, positions: [...piles, ...block] } });
-  await expect(liveStones(page)).toHaveCount(8);
-  const bands = await liveStones(page).evaluateAll((els) =>
-    Object.fromEntries(els.map((el) => [(el as HTMLElement).dataset.stone, (el as HTMLElement).style.getPropertyValue('--crease').split('linear-gradient').length - 1])),
-  );
-  expect([bands[0], bands[1], bands[2], bands[3]]).toEqual([1, 1, 0, 0]);
-  // Nothing follows the edge of the other stone.
-  await expect(page.locator('.table-host .stone .shade')).toHaveCount(0);
-});
-
-test('the sides and soft shadows of all stones share a few pictures, drawn anew for another stone size', async ({ page }) => {
-  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 3 });
-  await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 4, 0], [0, 8, 0]] } });
-  const pictured = page.locator('.table-host.pictured, .table-host .pictured');
-  await expect(pictured).toHaveCount(1);
-  const sides = () => liveStones(page).evaluateAll((els) => els.map((el) => getComputedStyle(el.querySelector('.side')!).backgroundImage));
-  const [low, top, alone, selected] = await sides();
-  for (const side of [low, top, selected]) expect(side).toContain('url("data:image/png');
-  // One for each layer, and one for the selected stone.
-  expect(alone).toBe(low);
-  expect(new Set([low, top, selected]).size).toBe(3);
-  const shadows = await page.locator('.table-host .soft').evaluateAll((els) => els.map((el) => [getComputedStyle(el).boxShadow, getComputedStyle(el, '::before').backgroundImage.slice(0, 10)].join()));
-  expect(new Set(shadows)).toEqual(new Set(['none,url("data:']));
-  await page.setViewportSize({ width: 300, height: 500 });
-  await expect.poll(async () => (await sides())[1].startsWith('url') && (await sides())[1] !== top).toBe(true);
-});
-
-test('a higher pile that meets another one diagonally throws its shadow on all layers of it', async ({ page }) => {
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2], mode: 'classic' });
-  const piles = [[0, 0, 0], [1, 0, 0], [0, 2, 2], [1, 2, 2], [2, 2, 2]] as const;
-  await open(page, { ...row, deal: { ...row.deal, positions: [...piles, [0, 8, 0]] } });
-  await expect(liveStones(page)).toHaveCount(6);
-  // The top one has the real shadow.
-  const shaded = await liveStones(page).evaluateAll((els) => els.filter((el) => el.querySelector('.shade')).map((el) => (el as HTMLElement).dataset.stone));
-  expect(shaded).toEqual(['0']);
-});
-
-test('a selected stone keeps the shades of its neighbours: the shadow of a higher one, a shade on its side, and shaded corners', async ({ page }) => {
-  // A stone with a pile of two at its left, and one level with it in front.
-  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 2 });
-  await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 2, 2]] } });
-  await expect(liveStones(page)).toHaveCount(4);
-  const shades = () =>
-    liveStones(page).evaluateAll((els) =>
-      els
-        .filter((el) => el.querySelector('.shade'))
-        .map((el) => [(el as HTMLElement).dataset.stone, el.querySelectorAll('.shade').length]),
-    );
-  const corners = () => page.locator('.table-host .stone[data-stone="2"] .body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage.split('linear-gradient').length - 1);
-  expect((await shades()).sort()).toEqual([['2', 2]]);
-  const lifted = await corners();
-  expect(lifted).toBeGreaterThan(0);
-  // Down again, it lies under the real shadow.
-  await tap(page.locator('.table-host .stone[data-stone="2"]'));
-  await expect(page.locator('.table-host .stone[data-selected]')).toHaveCount(0);
-  expect(await shades()).toEqual([]);
-  expect(await corners()).toBe(lifted);
-});
-
-test('the corner shade of a selected stone stays down at the height of its neighbours, and does not rise with it', async ({ page }) => {
-  // Two piles of two, one in front of the other. The top stone of the pile behind is selected.
-  const row = seedGame({ faces: [0, 0, 1, 1], mode: 'classic', selected: 1 });
-  await open(page, { ...row, deal: { ...row.deal, positions: [[0, 0, 0], [1, 0, 0], [0, 0, 2], [1, 0, 2]] } });
-  await expect(liveStones(page)).toHaveCount(4);
-  const { x, y, width, height } = (await page.locator('.table-host .stone[data-stone="1"]').boundingBox())!;
-  // The right side at its lower end: how much darker it is than further up, `out` stone widths beside the face.
-  const red = async (out: number, up: number) => {
-    const shot = await page.screenshot({ clip: { x: Math.round(x + (1 + out) * width), y: Math.round(y + height - up * width), width: 1, height: 1 } });
-    return page.evaluate(async (shot) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
-      const ctx = new OffscreenCanvas(1, 1).getContext('2d')!;
-      ctx.drawImage(bitmap, 0, 0);
-      return ctx.getImageData(0, 0, 1, 1).data[0];
-    }, shot.toString('base64'));
-  };
-  // The half that rose above the neighbours has no shade, the half between them has.
-  expect((await red(0.015, 0.4)) - (await red(0.015, 0.035))).toBeLessThan(10);
-  expect((await red(0.065, 0.4)) - (await red(0.065, 0))).toBeGreaterThan(15);
-});
-
-test('one stone of a neighbouring pile shades the sides of a whole pile, and a pile alone gets no shade', async ({ page }) => {
-  // A pile of three with another one half a stone further right in front of it, and a pile of two alone.
-  const pile = (x: number, y: number, n: number) => Array.from({ length: n }, (_, z) => [z, x, y] as const);
-  const row = seedGame({ faces: [0, 0, 1, 1, 2, 2, 3, 3], mode: 'classic' });
-  await open(page, { ...row, deal: { ...row.deal, positions: [...pile(0, 0, 3), ...pile(1, 2, 3), ...pile(6, 0, 2)] } });
-  await expect(liveStones(page)).toHaveCount(8);
-  const shaded = await liveStones(page).evaluateAll((els) =>
-    els.filter((el) => el.querySelector('.shade')).map((el) => [(el as HTMLElement).dataset.stone, getComputedStyle(el.querySelector('.shade')!).boxShadow.split('rgba').length - 1]),
-  );
-  // Each of the three gets the four shadows of one stone.
-  expect(shaded.sort()).toEqual([['0', 4], ['1', 4], ['2', 4]]);
 });

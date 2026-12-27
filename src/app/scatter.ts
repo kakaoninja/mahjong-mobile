@@ -1,12 +1,12 @@
 import { faceUrls } from '../art/faces';
 import { createSlots, measure, placeSlots } from '../view/table';
-import { E, K, RATIO, type Piece, atRest, createPiece, drop, layer, shadeSides, size, snap, style, translate } from '../view/stone';
+import { E, K, RATIO, createStone, size, snap, translate } from '../view/stone';
 import type { Deal } from '../game/types';
 import type { Settings } from './storage';
 
 /** Stones on the start screen. */
 const COUNT = 20;
-/** Keeps stones, shadows and edges inside the screen, in px, beside the safe areas. */
+/** Keeps stones and their edges inside the screen, in px, beside the safe areas. */
 const MARGIN = 24;
 /** Chance of each layer, from the bottom. At most three layers. */
 const LAYER_WEIGHTS = [0.6, 0.3, 0.1];
@@ -73,7 +73,7 @@ export interface Scatter {
  */
 export function createScatter(container: HTMLElement, holder: HTMLElement): Scatter {
   let spots: Spot[] = [];
-  let pieces: Piece[] = [];
+  let stones: HTMLElement[] = [];
   let last: Settings | null = null;
   const holderSlots = createSlots(holder);
 
@@ -189,40 +189,35 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     const h = holderGeometry();
     holder.style.setProperty('--stone', `${h.w}px`);
     placeSlots(holderSlots, h);
-    const stones = spots.map((s, i) => {
+    spots.forEach((s, i) => {
       const b = body(s, g);
-      return { stone: i, left: snap(b.x), top: snap(b.y), layer: s.z, z: s.z * 1000 + 500 + i };
-    });
-    const resting = atRest(stones, g.w, Math.max(...stones.map((s) => s.layer)));
-    stones.forEach((s, i) => {
-      const p = pieces[i];
-      style(p, { width: `${g.w}px`, height: `${size(g.w).height}px`, transform: translate(s.left, s.top) });
-      layer(p, s.z, s.layer * 1000 + 499);
-      shadeSides(p, s, resting, g.w);
+      Object.assign(stones[i].style, {
+        width: `${g.w}px`,
+        height: `${size(g.w).height}px`,
+        transform: translate(snap(b.x), snap(b.y)),
+        zIndex: String(s.z * 1000 + i),
+      });
     });
   }
 
-  function removePieces() {
-    pieces.forEach(drop);
-    pieces = [];
+  function removeStones() {
+    stones.forEach((el) => el.remove());
+    stones = [];
     spots = [];
   }
 
   function build(settings: Settings) {
     container.hidden = false;
     holder.hidden = settings.mode !== 'shelf';
-    removePieces();
+    removeStones();
     last = settings;
     const g = geometry();
     for (let i = 0; i < SCATTERS && spots.length < ENOUGH; i++) {
       const next = sample(g);
       if (next.length > spots.length) spots = next;
     }
-    pieces = spots.map((_, i) => {
-      const p = createPiece(i, faceUrls.riichi[0], 'face');
-      container.append(p.shadow, p.el);
-      return p;
-    });
+    stones = spots.map((_, i) => createStone(i, faceUrls.riichi[0], 'face'));
+    container.append(...stones);
     update(settings);
     render();
   }
@@ -230,9 +225,9 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
   function update(settings: Settings) {
     last = settings;
     spots.forEach((s, i) => {
-      const p = pieces[i];
-      p.el.querySelector('img')!.src = faceOf(s, settings);
-      p.el.dataset.side = settings.upsideDown && s.turn ? 'back' : 'face';
+      const el = stones[i];
+      el.querySelector('img')!.src = faceOf(s, settings);
+      el.dataset.side = settings.upsideDown && s.turn ? 'back' : 'face';
     });
   }
 
@@ -249,7 +244,7 @@ export function createScatter(container: HTMLElement, holder: HTMLElement): Scat
     place: build,
     update,
     hide() {
-      removePieces();
+      removeStones();
       container.hidden = true;
       holder.hidden = true;
     },

@@ -109,14 +109,14 @@ export function startApp(app: HTMLElement): void {
     result.hidden = false;
   }
 
-  /** Shows the screen that matches the current game. With `flying`, the stones of the game are about to fly in. */
-  function render(flying = false) {
+  /** Shows the screen that matches the current game. */
+  function render() {
     result.hidden = true;
     tableHost.hidden = game === null;
     choice.hidden = game !== null;
     if (game) {
       scatter.hide();
-      table.show(game, flying);
+      table.show(game);
       if (game.status !== 'playing') showResult();
     } else {
       start.open();
@@ -127,7 +127,7 @@ export function startApp(app: HTMLElement): void {
   function startGame(next: GameState) {
     game = next;
     saveGame(store, game);
-    render(true);
+    render();
     table.flyIn();
   }
 
