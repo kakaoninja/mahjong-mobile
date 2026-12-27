@@ -12,8 +12,10 @@ import {
   GLSL3,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  HalfFloatType,
   LessEqualCompare,
   LinearFilter,
+  LinearMipmapLinearFilter,
   LinearMipmapNearestFilter,
   Mesh,
   OneFactor,
@@ -21,6 +23,7 @@ import {
   RawShaderMaterial,
   RedFormat,
   Scene,
+  SrcAlphaFactor,
   Texture,
   UnsignedIntType,
   Vector2,
@@ -34,7 +37,7 @@ import type { StoneSet } from '../game/types';
 import { K, RADIUS, RATIO, size as stoneSize } from './stone';
 import { blankFaces, drawBack, drawFaces, type Faces, type Pixels } from './stage/art';
 import { THICK, stoneGeometry } from './stage/geometry';
-import { shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
+import { heightFragment, heightVertex, shadowFragment, shadowVertex, stoneFragment, stoneVertex, tableFragment, tableVertex } from './stage/shaders';
 
 export { THICK };
 
@@ -101,6 +104,11 @@ const RING_WIDTH = 3;
 const SHADOW_TEXELS = 24;
 /** Level surfaces less than this below what casts the shadow stay lit, in stone widths. */
 const SHADOW_BIAS = 0.03;
+/** How far around a point things take fill light away from it, in stone widths, and how strongly. */
+const REACH = 0.35;
+const OCCLUSION = 1.1;
+/** Pixels of the height map per stone width. */
+const HEIGHT_TEXELS = 24;
 /** Heights up to which shadows and depths differ, in layers. */
 const SHADOW_LAYERS = 64;
 const DEPTH_LAYERS = [-4, 1000] as const;
@@ -137,6 +145,7 @@ const defines = {
   FILL_COLOUR: vec(...FILL_COLOUR),
   FILL_SLOPE: float(FILL_SLOPE),
   FILL_AXIS: vec(FILL_AXIS.x, FILL_AXIS.y, FILL_AXIS.z),
+  REACH: float(REACH),
   SIDE: rgb(SIDE),
   SELECTED_SIDE: rgb(SELECTED_SIDE, atRight),
   /** Half the width of the blur, as a share of the bias. */
@@ -170,7 +179,7 @@ function textureOf(canvas: HTMLCanvasElement): Texture {
 
 export function createStage(): Stage {
   const canvas = document.createElement('canvas');
-  // Without a graphics card the browser refuses this, and draws in software when asked again. Then smooth outlines would cost too much.
+  // Without a graphics card the browser refuses this, and draws in software when asked again. Then smooth outlines and ambient occlusion would cost too much.
   const options = { alpha: true, antialias: true, stencil: false };
   const fast = canvas.getContext('webgl2', { ...options, failIfMajorPerformanceCaveat: true });
   const context = fast ?? canvas.getContext('webgl2', { ...options, antialias: false });
@@ -185,6 +194,16 @@ export function createStage(): Stage {
   depth.compareFunction = LessEqualCompare;
   depth.minFilter = depth.magFilter = LinearFilter;
 
+  // Without these extensions no picture can hold heights: then there is no ambient occlusion either.
+  const occluded = fast !== null && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+  const heightMap = new WebGLRenderTarget(1, 1, {
+    format: RedFormat,
+    type: HalfFloatType,
+    magFilter: LinearFilter,
+    minFilter: LinearMipmapLinearFilter,
+    generateMipmaps: true,
+  });
+
   let faces: Faces = blankFaces();
   const uniforms = {
     w: { value: 1 },
@@ -198,6 +217,9 @@ export function createStage(): Stage {
     shadowTexels: { value: new Vector2(1, 1) },
     shadowBias: { value: SHADOW_BIAS / (THICK * SHADOW_LAYERS) },
     shadowMap: { value: depth } as IUniform<Texture>,
+    heights: { value: heightMap.texture } as IUniform<Texture>,
+    heightSize: { value: new Vector2(1, 1) },
+    occlusion: { value: occluded ? OCCLUSION : 0 },
     faces: { value: textureOf(faces.canvas) },
     back: { value: textureOf(faces.canvas) },
     grid: { value: new Vector2(1, 1) },
@@ -216,10 +238,14 @@ export function createStage(): Stage {
   const table = new RawShaderMaterial({ ...program, ...blended, depthWrite: false, side: DoubleSide, vertexShader: tableVertex, fragmentShader: tableFragment });
   // y runs down in the world but up in the map, so what the light sees of a stone counts as its back faces.
   const shadow = new RawShaderMaterial({ ...program, side: BackSide, vertexShader: shadowVertex, fragmentShader: shadowFragment });
+  const fromAbove = { ...program, side: BackSide, vertexShader: heightVertex, fragmentShader: heightFragment } as const;
+  const solidHeight = new RawShaderMaterial(fromAbove);
+  const fadingHeight = new RawShaderMaterial({ ...fromAbove, ...blended, blendSrc: SrcAlphaFactor, depthWrite: false });
 
   const camera = new Camera();
   const scene = new Scene();
   const shadowScene = new Scene();
+  const heightScene = new Scene();
   const shape = stoneGeometry();
 
   function add<T extends BufferGeometry>(to: Scene, geometry: T, material: RawShaderMaterial, order: number): Mesh {
@@ -229,19 +255,19 @@ export function createStage(): Stage {
     to.add(mesh);
     return mesh;
   }
-  function batch(material: RawShaderMaterial, order: number): Batch {
+  function batch(material: RawShaderMaterial, height: RawShaderMaterial, order: number): Batch {
     const geometry = new InstancedBufferGeometry();
     geometry.index = shape.index;
     for (const name in shape.attributes) geometry.setAttribute(name, shape.attributes[name]!);
-    const meshes = [add(scene, geometry, material, order), add(shadowScene, geometry, shadow, order)];
+    const meshes = [add(scene, geometry, material, order), add(shadowScene, geometry, shadow, order), add(heightScene, geometry, height, order)];
     return { geometry, meshes, place: perStone(0), state: perStone(0) };
   }
-  const solid = batch(solidStone, 0);
+  const solid = batch(solidStone, solidHeight, 0);
   const ground = new BufferGeometry();
   ground.setAttribute('corner', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
   ground.setIndex([0, 2, 1, 1, 2, 3]);
   add(scene, ground, table, 1);
-  const fading = batch(fadingStone, 2);
+  const fading = batch(fadingStone, fadingHeight, 2);
 
   let stones: readonly number[] = [];
   let stoneSet: StoneSet = 'traditional';
@@ -375,6 +401,10 @@ export function createStage(): Stage {
     if (shadows) {
       renderer.setRenderTarget(shadowMap);
       renderer.render(shadowScene, camera);
+      if (occluded) {
+        renderer.setRenderTarget(heightMap);
+        renderer.render(heightScene, camera);
+      }
       renderer.setRenderTarget(null);
     }
     renderer.render(scene, camera);
@@ -402,6 +432,7 @@ export function createStage(): Stage {
   // Compiling takes a while, but in the background: begin before the first picture is wanted.
   renderer.compile(scene, camera);
   renderer.compile(shadowScene, camera);
+  if (occluded) renderer.compile(heightScene, camera);
 
   return {
     canvas,
@@ -433,6 +464,10 @@ export function createStage(): Stage {
       uniforms.shadowOrigin.value.set(Math.min(beside[0]!, 0) * w, Math.min(beside[1]!, 0) * w);
       uniforms.shadowTexels.value.set(sw, sh);
       uniforms.shadowSize.value.set(sw, sh).multiplyScalar(w / SHADOW_TEXELS);
+      // Seen from straight above, what lies higher is further right and down than on the screen.
+      const [hw, hh] = [width, height].map((v) => Math.ceil((v / w + K * HIGHEST) * HEIGHT_TEXELS)) as [number, number];
+      heightMap.setSize(hw, hh);
+      uniforms.heightSize.value.set(hw, hh).multiplyScalar(w / HEIGHT_TEXELS);
       shadows = true;
       fit();
       reload();
@@ -483,9 +518,10 @@ export function createStage(): Stage {
       revive();
       for (const u of [uniforms.faces, uniforms.back]) u.value.dispose();
       for (const b of [solid, fading]) b.geometry.dispose();
-      for (const m of [solidStone, fadingStone, table, shadow]) m.dispose();
+      for (const m of [solidStone, fadingStone, table, shadow, solidHeight, fadingHeight]) m.dispose();
       ground.dispose();
       shadowMap.dispose();
+      heightMap.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

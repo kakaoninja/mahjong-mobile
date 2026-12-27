@@ -855,6 +855,28 @@ test.describe('light', () => {
     expect(await light(3, 0.88, 0.8), 'left of it').toBeLessThan(open3[0] - 40);
     expect(await light(2, 0.5, 1.21), 'above it').toBeLessThan(open3[0] - 40);
   });
+
+  test('with a graphics card, the fill light gets weaker beside a higher stone, also where no shadow falls', async ({ page }) => {
+    // Test machines have none: pretend, as the stage leaves this light effect out without one.
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext as (type: string, options?: object) => RenderingContext | null;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: object) {
+        return getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false });
+      } as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    // Blank faces. The upper stone lies over the left one of two; the light comes from the lower right.
+    const base = seedGame({ faces: [31, 31, 0] });
+    await open(page, { ...base, deal: { ...base.deal, positions: [[1, 0, 0], [0, 0, 0], [0, 2, 0]] } });
+    await waitLanded(page);
+    const shot = await imageData(page, await page.screenshot());
+    const scale = shot.width / page.viewportSize()!.width;
+    const b = (await stone(page, 2).boundingBox())!;
+    const light = (x: number) => {
+      const at = (Math.round((b.y + 0.7 * b.width) * scale) * shot.width + Math.round((b.x + x * b.width) * scale)) * 4;
+      return shot.data[at] + shot.data[at + 1] + shot.data[at + 2];
+    };
+    expect(light(0.06), 'beside it').toBeLessThan(light(0.7) - 15);
+  });
 });
 
 test.describe('upside-down switch', () => {

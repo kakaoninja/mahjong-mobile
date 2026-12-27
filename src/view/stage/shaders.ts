@@ -78,6 +78,31 @@ float lit(vec3 at, float slope) {
   return sum / 144.0;
 }
 /**
+ * Ambient occlusion: how much of the fill light arrives, by what stands around a point of the world. It looks at the height map
+ * (the stones from straight above) at places around the point: what rises above its surface there takes light away, near things most.
+ * Farther places are read from smaller, softer versions of the map, so that few of them do and no steps show.
+ */
+uniform sampler2D heights; // stone widths
+uniform vec2 heightSize; // px
+uniform float occlusion; // 0: none
+float unblocked(vec3 world, vec3 n, float w) {
+  if (occlusion == 0.0) return 1.0;
+  vec3 p = world / w;
+  vec2 perPx = w / heightSize;
+  float sum = 0.0;
+  // Three rings of six places. Each ring is turned against the last one, and as soft as its places are far apart.
+  for (int i = 0; i < 18; i++) {
+    int ring = i / 6;
+    float far = REACH * (0.3 + 0.35 * float(ring));
+    float angle = 1.0472 * float(i) + 0.35 * float(ring);
+    vec2 to = far * vec2(cos(angle), sin(angle));
+    vec3 way = vec3(to, textureLod(heights, (p.xy + to) * perPx, 1.3 + 0.7 * float(ring)).r - p.z);
+    float l = length(way);
+    sum += max(dot(n, way) / l - 0.1, 0.0) * max(1.0 - l / (2.0 * REACH), 0.0);
+  }
+  return max(1.0 - occlusion * sum / 9.0, 0.0);
+}
+/**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.
  * Light adds up linearly; the root turns the sum into a factor for sRGB, whose gamma is about 2, so no colour needs to be converted.
  */
@@ -94,6 +119,7 @@ out vec2 onFace;
 out vec2 uv;
 out vec3 facing;
 out vec3 atShadow;
+out vec3 inSpace;
 flat out float kind;
 flat out float opacity;
 flat out float selected;
@@ -102,6 +128,7 @@ void main() {
   vec3 world = inWorld(p);
   gl_Position = project(world, state.y);
   atShadow = toShadow(world);
+  inSpace = world;
   facing = turned(normal);
   onFace = p.xy;
   kind = part;
@@ -125,6 +152,7 @@ in vec2 onFace;
 in vec2 uv;
 in vec3 facing;
 in vec3 atShadow;
+in vec3 inSpace;
 flat in float kind;
 flat in float opacity;
 flat in float selected;
@@ -141,7 +169,7 @@ void main() {
     }
   }
   vec3 n = normalize(facing);
-  float fill = FILL + FILL_SLOPE * dot(n, FILL_AXIS);
+  float fill = (FILL + FILL_SLOPE * dot(n, FILL_AXIS)) * unblocked(inSpace, n, w);
   float sun = max(dot(n, LIGHT), 0.0);
   if (sun > 0.0) sun *= lit(atShadow, length(n.xy) * LIGHT.z / sun);
   result = vec4(colour * shade(fill, sun), 1.0) * opacity;
@@ -154,20 +182,25 @@ in vec2 corner;
 uniform float w;
 ${TO_SHADOW}${PROJECT}
 out vec3 atShadow;
+out vec3 inSpace;
 void main() {
   vec3 world = vec3(corner * size + SHEAR * -THICK * w, 0.0);
   gl_Position = project(world, 0.0);
   atShadow = toShadow(world);
+  inSpace = world;
 }
 `;
 
 export const tableFragment = `${PRECISION}${LIT}
+uniform float w;
 in vec3 atShadow;
+in vec3 inSpace;
 out vec4 result;
 void main() {
   float light = lit(atShadow, 0.0);
-  if (light > 0.999) discard;
-  result = vec4(0.0, 0.0, 0.0, 1.0 - shade(FILL + FILL_SLOPE * FILL_AXIS.z, LIGHT.z * light).g);
+  float open = unblocked(inSpace, vec3(0.0, 0.0, 1.0), w);
+  if (min(light, open) > 0.999) discard;
+  result = vec4(0.0, 0.0, 0.0, 1.0 - shade((FILL + FILL_SLOPE * FILL_AXIS.z) * open, LIGHT.z * light).g);
 }
 `;
 
@@ -189,5 +222,29 @@ void main() {
   ivec2 at = ivec2(gl_FragCoord.xy) & 3;
   if (ORDER[at.y * 4 + at.x] + 0.5 > opacity * 16.0) discard;
   unused = vec4(0.0);
+}
+`;
+
+/** The height map: the stones from straight above. */
+export const heightVertex = `${PRECISION}${PLACE}
+uniform vec2 heightSize; // px
+uniform float shadowTop; // px
+flat out float opacity;
+out float height;
+void main() {
+  vec3 world = inWorld(onStone());
+  gl_Position = vec4(world.xy / heightSize * 2.0 - 1.0, clamp(1.0 - world.z / shadowTop, 0.0, 1.0) * 2.0 - 1.0, 1.0);
+  opacity = state.x;
+  height = world.z / w;
+}
+`;
+
+/** Blended, so a fading stone sinks into what is below it. */
+export const heightFragment = `${PRECISION}
+flat in float opacity;
+in float height;
+out vec4 result;
+void main() {
+  result = vec4(height, 0.0, 0.0, opacity);
 }
 `;
