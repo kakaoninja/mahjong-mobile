@@ -27,8 +27,7 @@ const MARGIN = 8;
 const GAP = 14;
 /** px at the top of the screen where the holder must not reach: 44 px menu button plus a gap. */
 const CORNER = 52;
-/** A press is a tap as long as it is shorter than this time and moves at most this way (in stone widths). Past either limit it becomes a drag. */
-const DEAD_MS = 150;
+/** A press is a tap, however long it is, as long as it moves at most this way (in stone widths). Past it, it becomes a drag. */
 const DEAD_WAY = 0.5;
 /** Length of an animation in ms, unless it follows from the distance. */
 export const MS = 300;
@@ -162,8 +161,6 @@ interface Press {
   kind: 'board' | 'holder' | 'outside';
   stone: number;
   tappable: boolean;
-  /** When it began, as an event's timeStamp. */
-  since: number;
   /** The way it has moved so far. */
   dx: number;
   dy: number;
@@ -171,8 +168,6 @@ interface Press {
   dragged: boolean;
   /** The drag has been drawn. */
   peeked: boolean;
-  /** Ends the time in which it may still be a tap, also when the finger rests. */
-  timer: number;
 }
 
 function spotOf(state: GameState, s: number): Spot | null {
@@ -689,11 +684,11 @@ export function createTable(
     refresh();
     return moveMs;
   }
-  /** Follows a press to where it is at this time. Past the dead zone it becomes a drag. */
-  function follow(p: Press, x: number, y: number, time: number) {
+  /** Follows a press to where it is. Past the dead zone it becomes a drag. */
+  function follow(p: Press, x: number, y: number) {
     p.dx = x - p.x;
     p.dy = y - p.y;
-    if (time - p.since >= DEAD_MS || Math.hypot(p.dx, p.dy) > DEAD_WAY * geo!.w) p.dragged = true;
+    if (Math.hypot(p.dx, p.dy) > DEAD_WAY * geo!.w) p.dragged = true;
   }
 
   /** Draws the stone of a drag where the finger is. */
@@ -722,15 +717,10 @@ export function createTable(
       kind: board ? 'board' : target ? 'holder' : 'outside',
       stone,
       tappable: board && canTap(state, stone),
-      since: e.timeStamp,
       dx: 0,
       dy: 0,
       dragged: false,
       peeked: false,
-      timer: window.setTimeout(() => {
-        follow(p, p.x + p.dx, p.y + p.dy, p.since + DEAD_MS);
-        drawDrag(p);
-      }, DEAD_MS),
     };
     press = p;
     root.setPointerCapture(e.pointerId);
@@ -738,7 +728,7 @@ export function createTable(
 
   root.addEventListener('pointermove', (e) => {
     if (!press || e.pointerId !== press.id) return;
-    follow(press, e.clientX, e.clientY, e.timeStamp);
+    follow(press, e.clientX, e.clientY);
     drawDrag(press);
   });
 
@@ -746,8 +736,7 @@ export function createTable(
     if (!press || e.pointerId !== press.id) return;
     const p = press;
     press = null;
-    clearTimeout(p.timer);
-    follow(p, e.clientX, e.clientY, e.timeStamp);
+    follow(p, e.clientX, e.clientY);
     if (peek !== null) {
       endPeek();
       return;
@@ -759,7 +748,6 @@ export function createTable(
 
   root.addEventListener('pointercancel', (e) => {
     if (!press || e.pointerId !== press.id) return;
-    clearTimeout(press.timer);
     press = null;
     endPeek();
   });
@@ -810,10 +798,14 @@ export function createTable(
       stage.setStones(state.deal.stoneSet, state.deal.faces);
       update(state, false);
       const ready = (held = stage.ready);
+      // The canvas still shows the last game until the new faces are drawn, so hide it meanwhile.
+      stage.canvas.style.visibility = 'hidden';
       root.dataset.moving = '';
       void ready.finally(() => {
         if (held !== ready) return;
         held = null;
+        // The stage has drawn the new board by now.
+        stage.canvas.style.visibility = '';
         wake();
       });
     },

@@ -87,6 +87,29 @@ uniform highp sampler2DShadow heights;
 uniform vec2 heightSize; // px
 uniform float shadowTop; // px
 uniform float occlusion; // 0: none
+/**
+ * The groove between the round rims of two stones that lie on each other is too narrow for the map of heights. But its shape is known:
+ * two quarter circles that touch. So this is the exact share of the light that the rim above takes away from a point of the rim below:
+ * all of it where they touch, none where the rim turns into the side. The map only tells whether a stone lies on top.
+ */
+float groove(vec3 world, vec3 n, float w) {
+  float across = length(n.xy);
+  if (n.z < 0.001 || across < 0.001) return 0.0;
+  // Seen across the groove, in radii of the rim: x outwards, y up, 0 where the rims touch the side and each other.
+  vec2 to = vec2(-across, 2.0 - n.z); // to the centre of the rim above
+  float far = length(to);
+  float s = 1.0 / far;
+  float c = sqrt(max(1.0 - s * s, 0.0));
+  // The first way out past the rim above.
+  vec2 free = vec2(to.x * c + to.y * s, to.y * c - to.x * s) / far;
+  float share = 0.5 - 0.5 * dot(free, vec2(-n.z, across));
+  // Far enough inside for the soft edges of the map, and half a stone up.
+  vec2 inside = world.xy - n.xy / across * 1.5 / HEIGHT_TEXELS * w;
+  float top = world.z + (BEVEL * (1.0 - n.z) + 0.5 * THICK) * w;
+  float covered = 1.0 - texture(heights, vec3(inside / heightSize, 1.0 - top / shadowTop));
+  // Half covered is the edge of the stone on top: beside it the rim is open. Under it, no more than this share ever shows.
+  return min(share, 0.4) * max(2.0 * covered - 1.0, 0.0);
+}
 vec3 unblocked(vec3 world, vec3 n, float w) {
   if (occlusion == 0.0) return vec3(1.0);
   // Every pixel looks at slightly other places, or the few of them would draw steps (interleaved gradient noise, Jorge Jimenez).
@@ -105,7 +128,7 @@ vec3 unblocked(vec3 world, vec3 n, float w) {
     sum += max(dot(n, normalize(way)), 0.0) * (1.0 - texture(heights, vec3(at.xy / heightSize, 1.0 - at.z / shadowTop)));
   }
   // Never quite dark. What still arrives came from other stones, and ivory swallows blue first.
-  return exp(-occlusion * sum / 16.0 * vec3(0.85, 1.0, 1.4));
+  return exp(-occlusion * (sum / 16.0 + groove(world, n, w)) * vec3(0.85, 1.0, 1.4));
 }
 /**
  * What light does to a colour, as a factor for its sRGB value. A lit level face keeps its colour exactly: there it is 1.

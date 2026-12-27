@@ -285,7 +285,7 @@ test.describe('play on a hand-made board', () => {
     expect((await readGame(page))?.flipped).toBeNull();
   });
 
-  test('a short press that moves at most half a stone is a tap, a longer or a wider one a peek', async ({ page }) => {
+  test('a press that moves at most half a stone is a tap, however long it is, a wider one a peek', async ({ page }) => {
     await open(page, seedGame({ faces: [0, 1, 2, 3], spread: true }));
     // Presses stone s, moves it by `way` stone widths, rests for `ms` and releases. Returns whether the stone was lifted before the release.
     const press = async (s: number, way: number, ms: number) => {
@@ -308,14 +308,16 @@ test.describe('play on a hand-made board', () => {
         { s, at, way, ms },
       );
     };
-    expect(await press(1, 0.6, 0), 'wide').toBe(true);
-    expect(await press(2, 0.4, 250), 'long, though the finger rests').toBe(true);
     const shape = await snapshot(page);
-    expect(await press(3, 0, 250), 'long, without any movement').toBe(true);
+    expect(await press(1, 0.6, 0), 'wide').toBe(true);
     expect(await snapshot(page), 'it lies in its place again').toEqual(shape);
     expect((await readGame(page))?.holder).toEqual([]);
     expect(await press(0, 0.4, 0), 'short').toBe(false);
     expect((await readGame(page))?.holder).toEqual([0]);
+    expect(await press(3, 0, 600), 'long, without any movement').toBe(false);
+    expect((await readGame(page))?.holder).toEqual([0, 3]);
+    expect(await press(2, 0.4, 600), 'long, with a little movement').toBe(false);
+    expect((await readGame(page))?.holder).toEqual([0, 3, 2]);
   });
 
   test('a second stone to the holder within 150 ms is ignored, one after 150 ms registers', async ({ page }) => {

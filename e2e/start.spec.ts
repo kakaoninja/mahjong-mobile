@@ -241,6 +241,23 @@ test.describe('start screen', () => {
     expect(Math.abs(box!.x + box!.width / 2 - view.width / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs(box!.y + box!.height / 2 - view.height / 2)).toBeLessThanOrEqual(1);
   });
+
+  test('a new game hides the table canvas until its stones are drawn, so the last game does not show', async ({ page }) => {
+    await open(page, winning());
+    await waitLanded(page);
+    await openMenu(page);
+    await menu(page).getByRole('button', { name: 'Back to main menu' }).click();
+    await expect(card(page)).toBeVisible();
+    // The click starts the game and shows the table at once: its canvas must already be hidden, in the same task.
+    const hiddenAtOnce = await page.evaluate(() => {
+      const level = [...document.querySelectorAll<HTMLButtonElement>('.choice button')].find((b) => b.textContent?.trim() === 'Easy');
+      level!.click();
+      return getComputedStyle(document.querySelector('.table > canvas')!).visibility;
+    });
+    expect(hiddenAtOnce).toBe('hidden');
+    await waitLanded(page);
+    await expect(page.locator('.table > canvas')).toHaveCSS('visibility', 'visible');
+  });
 });
 
 test.describe('no scrolling', () => {

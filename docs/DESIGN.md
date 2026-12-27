@@ -192,7 +192,7 @@ From top to bottom:
 - Calm and traditional: ivory stones on a muted dark green table. The player chooses the stone set, the back, its padding and the selection highlight, nothing else.
 - The stones are real 3D bodies: rounded corners, a slightly rounded rim, one layer thick. They are drawn with WebGL (three.js).
 - One directional light from the lower right casts all shadows, on the stones and on the table, with slightly soft edges. Everything else is an even fill light.
-  Less light reaches gaps and corners, less and less towards their edges, also where the walls of two piles meet (ambient occlusion). It is computed from the heights of the stones. Without a graphics card there is none, as it would be too slow.
+  Less light reaches gaps and corners, less and less towards their edges, also where the walls of two piles meet and in the grooves between stacked stones (ambient occlusion). It is computed from the heights of the stones and the shape of their rims. Without a graphics card there is none, as it would be too slow.
   **There are no hand-made shadows or shades**, and no special cases for how stones lie: geometry and light alone decide. Outlines are smoothed.
 - We look straight down, but one layer up shows as a small shift up and left. So faces are never distorted, and the right and bottom sides of the stones show.
   Both face the light; the shadows fall up and to the left.
@@ -216,7 +216,7 @@ From top to bottom:
   The others settle with a soft ease-out; only the way to the clank speeds up, and a released stone keeps a lowest speed (see below). The bounce has a gentler ease-out, the fade eases in (in every mode).
   A grabbed stone rises above all others.
   Released, it glides straight back into its place. It has the same soft ease-out over 0.3 s as the others, but never gets slower than 2 stone widths per second, so it arrives earlier and still visibly moving. It stays above the others until it is nearly home, then lands. The animations never block the next tap.
-- A press of less than 150 ms that moves at most half a stone width is a tap. Past either limit it becomes a drag, also when the finger has not moved at all.
+- A press that moves at most half a stone width is a tap, however long it lasts; it counts on release. Only a wider movement makes it a drag.
 - In Shelf mode, a tap that moves stones to the holder is ignored within 150 ms of the previous such tap. All other taps, such as flipping
   a stone or turning it back, always count at once.
 - A lost game falls apart: the stones, also those in the holder, drop off the bottom of the screen with a clear ease-in.
