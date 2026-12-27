@@ -139,7 +139,7 @@ vec4 unblocked(vec2 at) {
 
 /**
  * The groove between the round rims of two stones that lie on each other is too narrow for the map of heights and for the tiles. But its
- * shape is known: two quarter circles that touch. So this is the exact share of the light that the rim above takes away from a point of the
+ * shape is known: two quarter circles that touch. So the share of the light is known that the rim above takes away from a point of the
  * rim below: all of it where they touch, none where the rim turns into the side. The tile knows whether a stone lies on top.
  */
 const GROOVE = `
@@ -155,7 +155,8 @@ float groove(vec3 n) {
   vec2 free = vec2(to.x * c + to.y * s, to.y * c - to.x * s) / far;
   float share = 0.5 - 0.5 * dot(free, vec2(-n.z, across));
   // Under a stone, no more than 0.4 ever shows. Where more does, the rim lies beside the stone on top and is open.
-  return share * (1.0 - smoothstep(0.4, 0.6, share));
+  // The root spreads the darkness softly over the rim, or it would be a hard line under the stone on top.
+  return sqrt(max(share, 0.0)) * (1.0 - smoothstep(0.4, 0.6, share));
 }
 `;
 

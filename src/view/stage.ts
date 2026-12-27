@@ -124,7 +124,7 @@ const OCCLUSION = 3;
 /** The share of it that also dims the sun. Without it, corners between walls that face the light would hardly show. */
 const IN_SUN = 0.6;
 /** How much stronger it is in the groove between two stones that lie on each other. There it dims the sun as much as the fill. */
-const IN_GROOVE = 3;
+const IN_GROOVE = 0.7;
 /** What stands less than this above a point takes no light from it, in stone widths. More of it makes the seams between stones side by side lighter. */
 const OPEN_BIAS = 0.09;
 /** Pixels per stone width of the map of heights. Its edges are as soft as one of them is wide. */
