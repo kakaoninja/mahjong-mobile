@@ -839,6 +839,16 @@ test.describe('animations', () => {
   });
 });
 
+/** Test machines have none, and the stage leaves the light effect around the stones out without one. Call before the app opens. */
+async function pretendGraphicsCard(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext as (type: string, options?: object) => RenderingContext | null;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: object) {
+      return getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false });
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
 test.describe('light', () => {
   test('an upper stone shades the faces left of and above it, and no other part', async ({ page }) => {
     // White dragons: blank faces. Four stones on the table, one in the layer above, over the lower right one.
@@ -885,13 +895,7 @@ test.describe('light', () => {
   });
 
   test('with a graphics card, the fill light gets weaker beside a higher stone, also where no shadow falls', async ({ page }) => {
-    // Test machines have none: pretend, as the stage leaves this light effect out without one.
-    await page.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext as (type: string, options?: object) => RenderingContext | null;
-      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, options?: object) {
-        return getContext.call(this, type, { ...options, failIfMajorPerformanceCaveat: false });
-      } as typeof HTMLCanvasElement.prototype.getContext;
-    });
+    await pretendGraphicsCard(page);
     // Blank faces. The upper stone lies over the left one of two; the light comes from the lower right.
     const base = seedGame({ faces: [31, 31, 0] });
     await open(page, { ...base, deal: { ...base.deal, positions: [[1, 0, 0], [0, 0, 0], [0, 2, 0]] } });
@@ -904,6 +908,65 @@ test.describe('light', () => {
       return shot.data[at] + shot.data[at + 1] + shot.data[at + 2];
     };
     expect(light(0.06), 'beside it').toBeLessThan(light(0.7) - 15);
+  });
+
+  test.describe('drawn in parts', () => {
+    // A small screen: without a graphics card, every picture takes long.
+    test.use({ viewport: { width: 320, height: 400 }, deviceScaleFactor: 1 });
+
+    test('while and after stones move, the picture is the same as one that is drawn as a whole', async ({ page }) => {
+      await pretendGraphicsCard(page);
+      const pile = (x: number, y: number, height: number) => Array.from({ length: height }, (_, z): Position => [z, x, y]);
+      const positions: Position[] = [...pile(0, 0, 3), ...pile(2, 0, 2), ...pile(4, 1, 3), ...pile(0, 2, 1), ...pile(2, 2, 2)];
+      const base = seedGame({ faces: positions.map((_, i) => (i === 2 || i === 7 ? 5 : i + 6)), upsideDown: [7] });
+      await open(page, { ...base, deal: { ...base.deal, positions } });
+      await waitLanded(page);
+
+      /** The canvas once it no longer changes. */
+      const settled = async () => {
+        const read = () => page.locator('.table canvas').evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+        let [last, now] = ['', await read()];
+        while (last !== now) {
+          await page.waitForTimeout(250);
+          [last, now] = [now, await read()];
+        }
+        return imageData(page, Buffer.from(now.split(',')[1], 'base64'));
+      };
+      const checkWhole = async (what: string) => {
+        const inParts = await settled();
+        // A new graphics context has nothing yet, so everything is drawn anew.
+        await page.locator('.table canvas').evaluate(async (el) => {
+          const lose = (el as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+          const event = (name: string) => new Promise((resolve) => el.addEventListener(name, resolve, { once: true }));
+          const lost = event('webglcontextlost');
+          lose.loseContext();
+          await lost;
+          await new Promise((resolve) => setTimeout(resolve));
+          const restored = event('webglcontextrestored');
+          lose.restoreContext();
+          await restored;
+        });
+        const whole = await settled();
+        expect(whole.data.some((v) => v > 200), 'something is drawn').toBe(true);
+        expect(inParts.data.reduce((most, v, i) => Math.max(most, Math.abs(v - whole.data[i])), 0), what).toBeLessThanOrEqual(1);
+      };
+
+      const from = await centre(stone(page, 2));
+      const press = await pointerDown(page, from);
+      for (let i = 1; i <= 8; i++) await press.move({ x: from.x + 10 * i, y: from.y + 8 * i });
+      await checkWhole('while a stone is held aside');
+      await press.up();
+      await waitLanded(page);
+      await checkWhole('after it is back');
+      await tap(stone(page, 7));
+      await waitLanded(page);
+      await checkWhole('after a flip');
+      await tap(stone(page, 7));
+      await tap(stone(page, 2));
+      await expect(page.locator('.table-host .stone')).toHaveCount(positions.length - 2);
+      await waitLanded(page);
+      await checkWhole('after a pair is gone');
+    });
   });
 });
 
