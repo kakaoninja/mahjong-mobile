@@ -556,17 +556,19 @@ test.describe('back gesture', () => {
   const back = (page: Page) =>
     page.evaluate(async () => {
       const w = window as unknown as { watcher?: { requestClose(): void } };
-      // After the menu closes, the app needs a moment to be ready for the next back. No player is that fast.
-      while (!document.querySelector('dialog')!.open && !w.watcher && !history.state?.guard) await new Promise((r) => setTimeout(r, 10));
+      // After the menu opens or closes, the app needs a moment to be ready for the next back. No player is that fast.
+      await new Promise((r) => setTimeout(r, 200));
       if (w.watcher) return w.watcher.requestClose();
       history.back();
     });
 
-  for (const way of ['CloseWatcher', 'history'] as const) {
+  // 'ignored': the browser has CloseWatcher, but does not pass the phone's back to it.
+  for (const way of ['CloseWatcher', 'ignored', 'history'] as const) {
     test.describe(way, () => {
       test.beforeEach(async ({ page }) => {
         await page.addInitScript((way) => {
           const w = window as any;
+          if (way === 'ignored') return;
           if (way === 'history') {
             delete w.CloseWatcher;
             return;
