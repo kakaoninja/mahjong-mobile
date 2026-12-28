@@ -79,10 +79,16 @@ export function startApp(app: HTMLElement): void {
   menuButton.addEventListener('click', showMenu);
   // The system back opens the menu, and the next one leaves the app. A menu opened with its button is closed by back.
   const armBack = onBack(() => {
-    if (dialog.open) dialog.close();
-    else showMenu();
+    if (dialog.open) return dialog.close();
+    // Or the browser itself closes the menu on the next back, and that would not leave the app.
+    dialog.setAttribute('closedby', 'none');
+    showMenu();
   });
-  dialog.addEventListener('close', armBack);
+  dialog.addEventListener('close', () => {
+    // A menu opened with its button is left to the browser: Firefox drops a back while a dialog has closedby="none".
+    dialog.removeAttribute('closedby');
+    armBack();
+  });
   // Escape would count as a back too, so it is handled here: it only closes the menu.
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;

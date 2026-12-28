@@ -563,6 +563,16 @@ test.describe('back gesture', () => {
     });
 
   // 'ignored': the browser has CloseWatcher, but does not pass the phone's back to it.
+  /** Any tap: only from then on the browser goes back to the app's first history entry. This one does nothing in the app. */
+  const tap = (page: Page) => page.mouse.click(2, 2);
+
+  test('no history entry is added before the first tap, as Firefox would skip it for good', async ({ page }) => {
+    await open(page);
+    expect(await page.evaluate(() => history.state)).toBeNull();
+    await tap(page);
+    expect(await page.evaluate(() => history.state)).toEqual({ guard: true });
+  });
+
   for (const way of ['CloseWatcher', 'ignored', 'history'] as const) {
     test.describe(way, () => {
       test.beforeEach(async ({ page }) => {
@@ -587,8 +597,11 @@ test.describe('back gesture', () => {
 
       test('back opens the menu, and a second back leaves the app', async ({ page }) => {
         await open(page);
+        await tap(page);
         await back(page);
         await expect(menu(page)).toBeVisible();
+        // Or a browser would close the menu itself instead of leaving.
+        await expect(menu(page)).toHaveAttribute('closedby', 'none');
         await back(page);
         await expect(page).toHaveURL(/licences\.txt$/);
       });
@@ -596,6 +609,7 @@ test.describe('back gesture', () => {
       test('in a running game, back opens the menu again after it was closed, and the game stays as it was', async ({ page }) => {
         await open(page, seedGame({ mode: 'classic', faces: [7, 7, 8], upsideDown: [2] }));
         const before = await readGame(page);
+        await tap(page);
         for (let i = 0; i < 3; i++) {
           await back(page);
           await expect(menu(page)).toBeVisible();
@@ -611,6 +625,8 @@ test.describe('back gesture', () => {
       test('back closes a menu opened with its button, and then opens it', async ({ page }) => {
         await open(page);
         await openMenu(page);
+        // Or Firefox would drop the back.
+        await expect(menu(page)).not.toHaveAttribute('closedby');
         await back(page);
         await expect(menu(page)).toBeHidden();
         await back(page);
@@ -620,15 +636,15 @@ test.describe('back gesture', () => {
       test('back works after a reload', async ({ page }) => {
         await open(page);
         await page.reload();
+        await tap(page);
         await back(page);
         await expect(menu(page)).toBeVisible();
       });
     });
   }
 
-  test('the browser leaves back to the app while the menu is open, and Escape does not open the menu', async ({ page }) => {
+  test('Escape does not open the menu', async ({ page }) => {
     await open(page);
-    await expect(menu(page)).toHaveAttribute('closedby', 'none');
     await page.keyboard.press('Escape');
     await expect(menu(page)).toBeHidden();
   });
