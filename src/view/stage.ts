@@ -66,6 +66,8 @@ export interface Pose {
   /** Drawn as if this many layers higher, without moving its shadow: for flying stones that pass over others of their layer. Up to about 900. */
   bias: number;
   selected: boolean;
+  /** It is on its way: the light around the stones is only worked out again where stones have come to rest or have left. */
+  moving?: boolean;
 }
 
 export interface StageLook {
@@ -84,8 +86,8 @@ export interface Stage {
   setStones(set: StoneSet, faces: readonly number[]): void;
   /** null hides the stone. Marks the picture as out of date; does not draw. The pose is copied. */
   setPose(stone: number, pose: Readonly<Pose> | null): void;
-  /** Draws now if anything changed. */
-  render(): void;
+  /** Draws now what has changed. Returns whether the light around the stones still lags behind: then call it again for the next frame. */
+  render(): boolean;
   /** Resolves once faces and backs for the current stones, look and size are drawn; the stage draws itself again then. A later call that needs new ones replaces it. */
   readonly ready: Promise<void>;
   dispose(): void;
@@ -136,6 +138,24 @@ const OPEN_TEXELS = 24;
 const OPEN_SAMPLES = 48;
 /** Texels of the tile of a stone: its face with the rim and the sides folded out around it, and one left free on each side. */
 const TILE = [1, RATIO].map((side) => Math.ceil((side + 2 * THICK) * OPEN_TEXELS) + 2) as [number, number];
+/**
+ * While stones move, only the places around them are drawn again, and of the occlusion no more than this each frame: tiles of stones, and
+ * squares of the table, the nearest first. So it lags a few frames behind, but ends up the same as if all were drawn at once.
+ */
+const TILES_PER_FRAME = 10;
+const SQUARES_PER_FRAME = 8;
+/** Side of such a square, in stone widths. */
+const SQUARE = 1;
+/** With more moving stones than this (a new game, a lost one) their own tiles are not kept up to date on the way. */
+const CROWD = 12;
+/** A stone further than this from where it lay, in stone widths, no longer takes light from others there. A turning one never is. */
+const AWAY = 0.1;
+/** How far a change of the heights can be noticed on the table and on the stones, in stone widths. The sides of the stones look further, see OCCLUDE. */
+const TABLE_REACH = REACH + 0.4;
+const STONE_REACH = 1.7 * REACH + 0.6;
+/** How many places are drawn one by one. More are joined. */
+const MOST_PARTS = 4;
+
 /** Heights up to which shadows and depths differ, in layers. */
 const SHADOW_LAYERS = 64;
 const DEPTH_LAYERS = [-4, 1000] as const;
@@ -192,19 +212,63 @@ const defines = {
 /** Numbers per stone in `poses`: left, top, layer, turn, opacity, bias, selected, shown. */
 const FIELDS = 8;
 
-/** The stones of one draw call. The numbers per stone are `place` and `state` in the shaders. */
+/** The stones of one draw call. The numbers per stone are `place`, `state` and `tile` in the shaders. */
 interface Batch {
   readonly geometry: InstancedBufferGeometry;
   readonly meshes: readonly Mesh[];
   place: InstancedBufferAttribute;
   state: InstancedBufferAttribute;
-  /** The first stone of the batch has tile `first`, the next ones follow by `step`. */
-  readonly first: (count: number) => number;
-  readonly step: 1 | -1;
+  tile: InstancedBufferAttribute;
 }
 
-function perStone(count: number): InstancedBufferAttribute {
-  return new InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(DynamicDrawUsage);
+function perStone(count: number, numbers: number): InstancedBufferAttribute {
+  return new InstancedBufferAttribute(new Float32Array(count * numbers), numbers).setUsage(DynamicDrawUsage);
+}
+
+interface Rect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+const joined = (a: Rect, b: Rect): Rect => ({
+  left: Math.min(a.left, b.left),
+  top: Math.min(a.top, b.top),
+  right: Math.max(a.right, b.right),
+  bottom: Math.max(a.bottom, b.bottom),
+});
+const grown = (r: Rect, by: number): Rect => ({ left: r.left - by, top: r.top - by, right: r.right + by, bottom: r.bottom + by });
+const areaOf = (r: Rect) => (r.right - r.left) * (r.bottom - r.top);
+const meet = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/** How far apart they are, along the axis where they are further apart. */
+const between = (a: Rect, b: Rect) => Math.max(0, a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+
+/** Turns places into whole pixels of a picture this large, and joins them where that saves work. */
+function partsOf(places: readonly Rect[], scale: number, width: number, height: number): Rect[] {
+  const parts: Rect[] = [];
+  for (const p of places) {
+    const r = {
+      left: Math.max(0, Math.floor(p.left * scale)),
+      top: Math.max(0, Math.floor(p.top * scale)),
+      right: Math.min(width, Math.ceil(p.right * scale)),
+      bottom: Math.min(height, Math.ceil(p.bottom * scale)),
+    };
+    if (r.left < r.right && r.top < r.bottom) parts.push(r);
+  }
+  if (parts.length > 3 * CROWD) return [parts.reduce(joined)];
+  while (parts.length > 1) {
+    let [least, first, second] = [Infinity, 0, 0];
+    for (let i = 0; i < parts.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const more = areaOf(joined(parts[i]!, parts[j]!)) - areaOf(parts[i]!) - areaOf(parts[j]!);
+        if (more < least) [least, first, second] = [more, j, i];
+      }
+    }
+    if (least > 0 && parts.length <= MOST_PARTS) break;
+    parts[first] = joined(parts[first]!, parts[second]!);
+    parts.splice(second, 1);
+  }
+  return parts;
 }
 
 function textureOf(canvas: HTMLCanvasElement): Texture {
@@ -218,7 +282,8 @@ function textureOf(canvas: HTMLCanvasElement): Texture {
 export function createStage(): Stage {
   const canvas = document.createElement('canvas');
   // Without a graphics card the browser refuses this, and draws in software when asked again. Then smooth outlines and ambient occlusion would cost too much.
-  const options = { alpha: true, antialias: true, stencil: false };
+  // The picture stays from frame to frame, as mostly only a part of it is drawn again.
+  const options = { alpha: true, antialias: true, stencil: false, preserveDrawingBuffer: true };
   const fast = canvas.getContext('webgl2', { ...options, failIfMajorPerformanceCaveat: true });
   const context = fast ?? canvas.getContext('webgl2', { ...options, antialias: false });
   if (!context) throw new Error('This browser cannot draw the stones: it has no WebGL 2.');
@@ -301,7 +366,7 @@ export function createStage(): Stage {
     to.add(mesh);
     return mesh;
   }
-  function batch(material: RawShaderMaterial, order: number, first: Batch['first'], step: Batch['step']): Batch {
+  function batch(material: RawShaderMaterial, order: number): Batch {
     const geometry = new InstancedBufferGeometry();
     geometry.index = shape.index;
     for (const name in shape.attributes) geometry.setAttribute(name, shape.attributes[name]!);
@@ -311,16 +376,15 @@ export function createStage(): Stage {
       add(heightScene, geometry, fromAbove, order),
       add(stoneOpenScene, geometry, openStone, order),
     ];
-    return { geometry, meshes, place: perStone(0), state: perStone(0), first, step };
+    return { geometry, meshes, place: perStone(0, 4), state: perStone(0, 4), tile: perStone(0, 1) };
   }
-  // Solid stones take the tiles from the first on, fading ones from the last back.
-  const solid = batch(solidStone, 0, () => 0, 1);
+  const solid = batch(solidStone, 0);
   const ground = new BufferGeometry();
   ground.setAttribute('corner', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
   ground.setIndex([0, 2, 1, 1, 2, 3]);
   add(scene, ground, table, 1);
   add(tableOpenScene, ground, openTable, 0);
-  const fading = batch(fadingStone, 2, (count) => count - 1, -1);
+  const fading = batch(fadingStone, 2);
 
   let stones: readonly number[] = [];
   let stoneSet: StoneSet = 'traditional';
@@ -335,14 +399,27 @@ export function createStage(): Stage {
   let capacity = 0;
   let poses = new Float32Array(0);
   const next = new Float32Array(FIELDS);
+  /** The poses in which the stones stand in the maps of heights: where they came to rest. Hidden once they are away from there. */
+  let settled = new Float32Array(0);
+  let moving: boolean[] = [];
+  /** In css px, as last drawn: where a stone shows in the picture, the same with its shadow, and where it is in the shadow map. */
+  interface Places {
+    readonly body: Rect;
+    readonly picture: Rect;
+    readonly shadow: Rect;
+  }
+  const drawn = new Map<number, Places>();
   /** All stones, the lowest first. */
   let order: number[] = [];
   const isAbove = (a: number, b: number) => heightOf(a) - heightOf(b);
   const heightOf = (s: number) => poses[s * FIELDS + 2]! + poses[s * FIELDS + 5]!;
 
-  /** What is out of date. */
-  let picture = true;
-  let shadows = true;
+  /** What is out of date: everything, or these stones. */
+  let whole = true;
+  const touched = new Set<number>();
+  /** Tiles and squares of the table whose occlusion is out of date, and how near the change was, in css px. */
+  const staleTiles = new Map<number, number>();
+  const staleSquares = new Map<number, number>();
 
   let token = 0;
   let ready: Promise<void> = Promise.resolve();
@@ -358,7 +435,7 @@ export function createStage(): Stage {
   function swap(uniform: IUniform<Texture>, art: HTMLCanvasElement) {
     uniform.value.dispose();
     uniform.value = textureOf(art);
-    picture = true;
+    whole = true;
   }
   function useFaces(f: Faces) {
     faces = f;
@@ -405,76 +482,252 @@ export function createStage(): Stage {
   });
   // three.js listens first and starts afresh: it sends geometry and art to the graphics card again when they are next drawn.
   canvas.addEventListener('webglcontextrestored', () => {
-    picture = shadows = true;
+    whole = true;
     revive();
   });
 
-  /** Sorts the stones into the two batches and leaves out those that nothing is seen of. */
-  function arrange() {
+  /** Where a stone lies if everything moves by `slope` for each px of its height, in css px. */
+  function boxOf(from: Float32Array, s: number, [slopeX, slopeY]: readonly [number, number]): Rect {
+    const at = s * FIELDS;
+    const layer = from[at + 2]!;
+    const [upright, flat] = [Math.abs(Math.sin(from[at + 3]!)), Math.abs(Math.cos(from[at + 3]!))];
+    const across = ((flat + upright * THICK) / 2) * w;
+    const down = (RATIO / 2) * w + uniforms.stretch.value;
+    const up = ((upright + flat * THICK) / 2) * w;
+    const middle = (layer + 0.5) * THICK * w;
+    const x = from[at]! + 0.5 * w + shift * layer + slopeX * middle;
+    const y = from[at + 1]! + down + shift * layer + slopeY * middle;
+    const [right, below] = [across + Math.abs(slopeX) * up, down + Math.abs(slopeY) * up];
+    return { left: x - right, top: y - below, right: x + right, bottom: y + below };
+  }
+  const moved = (r: Rect, x: number, y: number): Rect => ({ left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y });
+  const SLOPE = [CAST[0] / THICK, CAST[1] / THICK] as const;
+  const UPRIGHT = [0, 0] as const;
+  /** Where the stone itself shows on the screen. */
+  function bodyOf(s: number): Rect {
+    const shear = uniforms.shear.value;
+    return grown(moved(boxOf(poses, s, [-shear, -shear]), shift, shift), 0.02 * w + 1);
+  }
+  /** With the places its shadow can fall on: from the table up to its own height. */
+  function placesOf(s: number): Places {
+    const shear = uniforms.shear.value;
+    const at = s * FIELDS;
+    const shadow = boxOf(poses, s, SLOPE);
+    const top = Math.max(0, (poses[at + 2]! + 0.5) * THICK * w + ((Math.abs(Math.sin(poses[at + 3]!)) + THICK) / 2) * w);
+    const onTable = moved(shadow, shift, shift);
+    const highest = moved(onTable, top * (-SLOPE[0] - shear), top * (-SLOPE[1] - shear));
+    // The blur reaches 2.5 pixels of the shadow map further.
+    const fall = grown(joined(onTable, highest), (3.5 / SHADOW_TEXELS) * w);
+    const body = bodyOf(s);
+    return { body, picture: joined(body, fall), shadow };
+  }
+
+  const isShown = (from: Float32Array, s: number) => from[s * FIELDS + 7]! > 0 && from[s * FIELDS + 4]! > 0;
+  /** Where a tile gets its light: a stone that has not left its place keeps the light it has there. */
+  const litAt = (s: number) => (isShown(settled, s) ? settled : poses);
+
+  /** Marks what a stone that has come or gone takes light from, or no longer does. */
+  function touchLight(s: number, box: Rect) {
+    // Then all of it is worked out anyway.
+    if (whole) return;
+    const top = (settled[s * FIELDS + 2]! + 1) * THICK * w;
+    const mark = (stale: Map<number, number>, i: number, far: number) => stale.set(i, Math.min(far, stale.get(i) ?? Infinity));
+    for (const other of order) {
+      // Light comes from above, so what lies higher does not notice.
+      if (other === s || !isShown(poses, other) || litAt(other)[other * FIELDS + 2]! * THICK * w >= top) continue;
+      const far = between(box, boxOf(litAt(other), other, UPRIGHT));
+      if (far < STONE_REACH * w) mark(staleTiles, other, far);
+    }
+    const [columns, rows] = squares();
+    const side = SQUARE * w;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < columns; x++) {
+        const far = between(box, { left: x * side, top: y * side, right: (x + 1) * side, bottom: (y + 1) * side });
+        if (far < TABLE_REACH * w) mark(staleSquares, y * columns + x, far);
+      }
+    }
+  }
+  const squares = () => [tableOpen.width, tableOpen.height].map((side) => Math.ceil(side / (SQUARE * OPEN_TEXELS))) as [number, number];
+
+  /** Follows a stone that has changed in the maps of heights. Adds the places there that change to `places`. */
+  function settle(s: number, places: Rect[]) {
+    const at = s * FIELDS;
+    const was = isShown(settled, s);
+    const is = isShown(poses, s);
+    const leave = () => {
+      const box = boxOf(settled, s, UPRIGHT);
+      places.push(box);
+      touchLight(s, box);
+      settled[at + 7] = 0;
+    };
+    // A stone that turns shows its other side from here on. Upside down it looks the same from above.
+    const side = (Math.round(poses[at + 3]! / Math.PI) % 2) * Math.PI;
+    if (is && !moving[s]) {
+      if (was && poses[at] === settled[at] && poses[at + 1] === settled[at + 1] && poses[at + 2] === settled[at + 2]) {
+        settled[at + 4] = poses[at + 4]!;
+      } else {
+        if (was) leave();
+        settled.set(poses.subarray(at, at + FIELDS), at);
+        const box = boxOf(settled, s, UPRIGHT);
+        places.push(box);
+        touchLight(s, box);
+        staleTiles.set(s, -1);
+      }
+    } else if (was && (!is || Math.hypot(poses[at]! - settled[at]!, poses[at + 1]! - settled[at + 1]!) > AWAY * w)) {
+      leave();
+      staleTiles.set(s, -1);
+    }
+    if (isShown(settled, s) && Math.abs(settled[at + 3]! - side) > 1e-3) {
+      settled[at + 3] = side;
+      staleTiles.set(s, -1);
+    }
+    if (!is) staleTiles.delete(s);
+  }
+
+  /** Puts these stones into the two batches, as they are in `from`. */
+  function arrange(from: (s: number) => Float32Array, wanted: (s: number) => boolean) {
     // Solid stones from the top down, so that nothing is painted that a higher one covers; fading ones the other way round, so that the lower ones show through.
-    order.sort(isAbove);
     let solids = 0;
     let fades = 0;
-    for (const s of order) if (poses[s * FIELDS + 4]! < 1 && isSeen(s)) put(fading, fades++, s);
-    for (let i = order.length - 1; i >= 0; i--) if (poses[order[i]! * FIELDS + 4]! >= 1 && isSeen(order[i]!)) put(solid, solids++, order[i]!);
+    const opacity = (s: number) => from(s)[s * FIELDS + 4]!;
+    for (const s of order) if (isShown(from(s), s) && opacity(s) < 1 && wanted(s)) put(fading, fades++, s, from(s));
+    for (let i = order.length - 1; i >= 0; i--) {
+      const s = order[i]!;
+      if (isShown(from(s), s) && opacity(s) >= 1 && wanted(s)) put(solid, solids++, s, from(s));
+    }
     show(solid, solids);
     show(fading, fades);
   }
-  function isSeen(s: number): boolean {
+  function put(b: Batch, i: number, s: number, from: Float32Array) {
     const at = s * FIELDS;
-    if (poses[at + 7] === 0 || poses[at + 4]! <= 0) return false;
-    const left = poses[at]!;
-    const top = poses[at + 1]!;
-    // How far the stone or its shadow can show beyond the place of its face.
-    const [x, y] = CAST.map((c) => (K + c) * (Math.max(0, poses[at + 2]!) + 1) * w) as [number, number];
-    return left + Math.min(x, 0) < width + w && top + Math.min(y, 0) < height + w && left + Math.max(x, 0) + 2 * w > 0 && top + Math.max(y, 0) + 2 * w > 0;
-  }
-  function put(b: Batch, i: number, s: number) {
-    const at = s * FIELDS;
-    const layer = poses[at + 2]!;
+    const layer = from[at + 2]!;
     const place = b.place.array;
     const state = b.state.array;
-    place[i * 4] = poses[at]! + 0.5 * w + shift * layer;
-    place[i * 4 + 1] = poses[at + 1]! + (RATIO / 2) * w + shift * layer + uniforms.stretch.value;
+    place[i * 4] = from[at]! + 0.5 * w + shift * layer;
+    place[i * 4 + 1] = from[at + 1]! + (RATIO / 2) * w + shift * layer + uniforms.stretch.value;
     place[i * 4 + 2] = layer * THICK * w;
-    place[i * 4 + 3] = poses[at + 3]!;
-    state[i * 4] = poses[at + 4]!;
-    state[i * 4 + 1] = poses[at + 5]! * THICK * w;
+    place[i * 4 + 3] = from[at + 3]!;
+    state[i * 4] = from[at + 4]!;
+    state[i * 4 + 1] = from[at + 5]! * THICK * w;
     state[i * 4 + 2] = faces.cells.get(stones[s]!) ?? 0;
-    state[i * 4 + 3] = look.highlight ? poses[at + 6]! : 0;
+    state[i * 4 + 3] = look.highlight ? from[at + 6]! : 0;
+    b.tile.array[i] = s;
   }
   function show(b: Batch, count: number) {
     b.geometry.instanceCount = count;
     for (const m of b.meshes) m.visible = count > 0;
-    b.place.needsUpdate = b.state.needsUpdate = true;
+    b.place.needsUpdate = b.state.needsUpdate = b.tile.needsUpdate = true;
   }
 
-  function draw() {
-    if (width === 0 || disposed || renderer.getContext().isContextLost()) return;
-    if (!picture && !shadows) return;
-    arrange();
-    if (shadows) {
-      renderer.setRenderTarget(shadowMap);
-      renderer.render(shadowScene, camera);
-      if (occluded) {
-        for (const map of [heightMap, topMap]) {
-          renderer.setRenderTarget(map);
-          renderer.render(heightScene, camera);
-        }
+  /** Draws a part of a map or of the canvas (null), in its pixels. What lies beside it stays. */
+  function drawPart(target: WebGLRenderTarget | null, what: Scene, part: Rect) {
+    const [across, down] = [part.right - part.left, part.bottom - part.top];
+    if (target) {
+      target.scissorTest = true;
+      target.scissor.set(part.left, part.top, across, down);
+      renderer.setRenderTarget(target);
+    } else {
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(true);
+      // The canvas counts from below.
+      renderer.setScissor(part.left, canvas.height - part.bottom, across, down);
+    }
+    renderer.render(what, camera);
+  }
+  const everywhere: Rect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+  /** The stones that show in a part of a map, whose pixels are 1 / scale css px large and whose corner lies at x, y. */
+  function showIn(part: Rect, scale: number, box: (s: number) => Rect, x = 0, y = 0): (s: number) => boolean {
+    const place = moved({ left: part.left / scale, top: part.top / scale, right: part.right / scale, bottom: part.bottom / scale }, x, y);
+    const around = grown(place, 1);
+    return (s) => meet(around, box(s));
+  }
+
+  function draw(): boolean {
+    if (width === 0 || disposed || renderer.getContext().isContextLost()) return false;
+    if (!whole && touched.size === 0 && staleTiles.size === 0 && staleSquares.size === 0) return false;
+    order.sort(isAbove);
+
+    const picturePlaces: Rect[] = [];
+    const shadowPlaces: Rect[] = [];
+    const heightPlaces: Rect[] = [];
+    for (const s of whole ? order : touched) {
+      const before = drawn.get(s);
+      const now = isShown(poses, s) ? placesOf(s) : undefined;
+      if (now) drawn.set(s, now);
+      else drawn.delete(s);
+      for (const p of [before, now]) {
+        if (!p) continue;
+        picturePlaces.push(p.picture);
+        shadowPlaces.push(grown(p.shadow, w / SHADOW_TEXELS));
       }
+      if (!occluded) continue;
+      settle(s, heightPlaces);
+      if (now && touched.size <= CROWD && !isShown(settled, s)) staleTiles.set(s, -1);
+    }
+    touched.clear();
+    if (whole) for (const list of [picturePlaces, shadowPlaces, heightPlaces]) list.splice(0, Infinity, everywhere);
+
+    const now = () => poses;
+    const shadowScale = SHADOW_TEXELS / w;
+    const { x: originX, y: originY } = uniforms.shadowOrigin.value;
+    for (const part of partsOf(shadowPlaces.map((r) => moved(r, -originX, -originY)), shadowScale, shadowMap.width, shadowMap.height)) {
+      arrange(now, showIn(part, shadowScale, (s) => drawn.get(s)!.shadow, originX, originY));
+      drawPart(shadowMap, shadowScene, part);
     }
     if (occluded) {
-      // Also when only the order of the stones has changed, as their tiles follow it.
-      renderer.setRenderTarget(stoneOpen);
-      renderer.render(stoneOpenScene, camera);
-      if (shadows) {
-        renderer.setRenderTarget(tableOpen);
-        renderer.render(tableOpenScene, camera);
+      for (const [map, texels] of [[heightMap, HEIGHT_TEXELS], [topMap, TOP_TEXELS]] as const) {
+        for (const part of partsOf(heightPlaces, texels / w, map.width, map.height)) {
+          arrange(() => settled, showIn(part, texels / w, (s) => boxOf(settled, s, UPRIGHT)));
+          drawPart(map, heightScene, part);
+        }
       }
+      drawLight(picturePlaces);
     }
-    renderer.setRenderTarget(null);
-    renderer.render(scene, camera);
-    picture = shadows = false;
+    for (const part of partsOf(picturePlaces, px.scale, canvas.width, canvas.height)) {
+      arrange(now, showIn(part, px.scale, (s) => drawn.get(s)!.body));
+      drawPart(null, scene, part);
+    }
+    whole = false;
+    return staleTiles.size > 0 || staleSquares.size > 0;
+  }
+
+  /** Works out the occlusion that is out of date, or some of it. Adds where that shows on the screen to `places`. */
+  function drawLight(places: Rect[]) {
+    const nearest = (stale: Map<number, number>, most: number) => {
+      const found = [...stale].sort((a, b) => a[1] - b[1]).slice(0, most).map(([i]) => i);
+      for (const i of found) stale.delete(i);
+      return found;
+    };
+    if (whole) {
+      staleTiles.clear();
+      staleSquares.clear();
+      arrange(litAt, (s) => isShown(poses, s));
+      drawPart(stoneOpen, stoneOpenScene, { left: 0, top: 0, right: stoneOpen.width, bottom: stoneOpen.height });
+      drawPart(tableOpen, tableOpenScene, { left: 0, top: 0, right: tableOpen.width, bottom: tableOpen.height });
+      return;
+    }
+    const tiles = new Set(nearest(staleTiles, TILES_PER_FRAME));
+    if (tiles.size > 0) {
+      arrange(litAt, (s) => tiles.has(s));
+      // Each stone covers all of its own tile, and the others stay.
+      renderer.autoClear = false;
+      drawPart(stoneOpen, stoneOpenScene, { left: 0, top: 0, right: stoneOpen.width, bottom: stoneOpen.height });
+      renderer.autoClear = true;
+      for (const s of tiles) places.push(drawn.get(s)!.body);
+    }
+    const [columns] = squares();
+    const side = SQUARE * OPEN_TEXELS;
+    const found = nearest(staleSquares, SQUARES_PER_FRAME).map((i): Rect => {
+      const [left, top] = [(i % columns) * side, Math.floor(i / columns) * side];
+      return { left, top, right: left + side, bottom: top + side };
+    });
+    for (const part of partsOf(found, 1, tableOpen.width, tableOpen.height)) {
+      drawPart(tableOpen, tableOpenScene, part);
+      const at = (n: number) => (n * w) / OPEN_TEXELS;
+      // The screen begins a little beside the map: there its edge shows.
+      const onTable = { left: part.left === 0 ? -w : at(part.left - 1), top: part.top === 0 ? -w : at(part.top - 1), right: at(part.right + 1), bottom: at(part.bottom + 1) };
+      places.push(moved(onTable, shift, shift));
+    }
   }
 
   /** Gives the canvas its device pixels. */
@@ -482,7 +735,7 @@ export function createStage(): Stage {
     const [cw, ch] = [Math.ceil(width * px.scale), Math.ceil(height * px.scale)];
     renderer.setSize(cw, ch, false);
     uniforms.scale.value = px.scale;
-    picture = true;
+    whole = true;
   }
 
   function reserve(count: number) {
@@ -490,10 +743,9 @@ export function createStage(): Stage {
     capacity = Math.max(count, 144);
     for (const b of [solid, fading]) {
       b.geometry.dispose();
-      b.geometry.setAttribute('place', (b.place = perStone(capacity)));
-      b.geometry.setAttribute('state', (b.state = perStone(capacity)));
-      const tile = Float32Array.from({ length: capacity }, (_, i) => b.first(capacity) + b.step * i);
-      b.geometry.setAttribute('tile', new InstancedBufferAttribute(tile, 1));
+      b.geometry.setAttribute('place', (b.place = perStone(capacity, 4)));
+      b.geometry.setAttribute('state', (b.state = perStone(capacity, 4)));
+      b.geometry.setAttribute('tile', (b.tile = perStone(capacity, 1)));
     }
     const columns = Math.ceil(Math.sqrt(capacity));
     const rows = Math.ceil(capacity / columns);
@@ -544,13 +796,12 @@ export function createStage(): Stage {
       topMap.setSize((hw * TOP_TEXELS) / HEIGHT_TEXELS, (hh * TOP_TEXELS) / HEIGHT_TEXELS);
       tableOpen.setSize((hw * OPEN_TEXELS) / HEIGHT_TEXELS, (hh * OPEN_TEXELS) / HEIGHT_TEXELS);
       uniforms.heightSize.value.set(hw, hh).multiplyScalar(w / HEIGHT_TEXELS);
-      shadows = true;
       fit();
       reload();
     },
     setLook(l) {
       look = { ...l };
-      picture = true;
+      whole = true;
       reload();
     },
     setStones(set, list) {
@@ -558,8 +809,14 @@ export function createStage(): Stage {
       stones = list.slice();
       reserve(stones.length);
       poses = new Float32Array(stones.length * FIELDS);
+      settled = new Float32Array(stones.length * FIELDS);
+      moving = stones.map(() => false);
+      drawn.clear();
+      touched.clear();
+      staleTiles.clear();
+      staleSquares.clear();
       order = stones.map((_, i) => i);
-      shadows = true;
+      whole = true;
       // The old faces do not fit: blank ones until the new are there.
       if (facesSet !== null && facesSet !== set) {
         useFaces(blankFaces());
@@ -583,10 +840,12 @@ export function createStage(): Stage {
       for (let i = 0; i < FIELDS; i++) {
         if (poses[at + i] === next[i]) continue;
         poses[at + i] = next[i]!;
-        // Bias and selection do not change the shadow.
-        if (i === 5 || i === 6) picture = true;
-        else shadows = true;
+        touched.add(stone);
       }
+      const moves = pose?.moving ?? false;
+      if (moving[stone] === moves) return;
+      moving[stone] = moves;
+      touched.add(stone);
     },
     render: draw,
     dispose() {

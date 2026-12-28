@@ -198,6 +198,7 @@ From top to bottom:
 - We look straight down, but one layer up shows as a small shift up and left. So faces are never distorted, and the right and bottom sides of the stones show.
   Both face the light; the shadows fall up and to the left.
 - A picture is only drawn when something moves or changes. The resolution is always full, also while stones move.
+  Smooth movement comes first: only the places around moving stones are drawn again, and the ambient occlusion around them may follow a few frames later. At rest the picture is the same as if all of it were drawn at once.
 - The dotted lines of the holder mark where the base of a stone lies, not its face: one stone edge further right and down.
 - With backface padding, the back cover has the same padding on all sides and the same corner radius as the stone.
   Without it, the back fills the whole stone, also while it turns over.

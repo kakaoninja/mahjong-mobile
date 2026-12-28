@@ -344,6 +344,7 @@ export function createTable(
     const pose = poseOf(motions.values(s), el.dataset.selected !== undefined);
     el.style.transform = translate(pose.left, pose.top);
     pose.bias += s * APART_BIAS;
+    pose.moving = s === peek || motions.onItsWay(s);
     stage.setPose(s, pose);
   }
 
@@ -362,9 +363,8 @@ export function createTable(
       if (fading.has(s) && !motions.busy(s)) remove(s);
     }
     if (landing !== null && !motions.busy(landing)) landing = null;
-    const moving = motions.busy() || peek !== null;
-    stage.render();
-    if (moving) wake();
+    const lagging = stage.render();
+    if (lagging || motions.busy() || peek !== null) wake();
     else delete root.dataset.moving;
   }
   /** Moves the hit areas and tells the stage at once; the picture follows with the next frame. */

@@ -155,6 +155,12 @@ export function createMotions() {
     changed: (): Iterable<number> => active,
     /** Whether a stone still moves, or any does. */
     busy: (stone?: number) => (stone === undefined ? active.size > 0 : active.has(stone)),
+    /** Whether a stone does not simply lie in its place, as last drawn. One that only waits there for its fall still does. */
+    onItsWay(stone: number): boolean {
+      const courses = coursesOf(stone);
+      const { dx, dy, up } = values(stone);
+      return dx !== 0 || dy !== 0 || up !== 0 || (['left', 'top', 'layer', 'turn', 'opacity'] as const).some((name) => moves(courses[name]));
+    },
     remove(stone: number) {
       stones.delete(stone);
       active.delete(stone);

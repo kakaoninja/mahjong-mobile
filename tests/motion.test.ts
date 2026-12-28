@@ -79,4 +79,18 @@ describe('motions', () => {
     expect(m.busy()).toBe(false);
     expect(m.goal(3, 'layer')).toBe(2);
   });
+
+  it('a stone that waits in its place for its fall is not on its way yet', () => {
+    const motions = createMotions();
+    motions.rest(0, { left: 10 });
+    motions.start(0, { dy: [[100, 0], [200, 50]] });
+    motions.tick(0);
+    expect(motions.onItsWay(0)).toBe(false);
+    motions.tick(150);
+    expect(motions.onItsWay(0)).toBe(true);
+    motions.start(0, { dy: [[100, 0]] });
+    motions.tick(160);
+    motions.tick(260);
+    expect(motions.onItsWay(0)).toBe(false);
+  });
 });

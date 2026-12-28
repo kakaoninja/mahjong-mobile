@@ -34,6 +34,14 @@ for (const deviceScaleFactor of [1, 2.625]) {
 
       test(`${name}: the fourth stone in the holder starts the fall, and no stone changes its place at that moment`, async ({ page }, testInfo) => {
         const hideResult = () => page.addStyleTag({ content: '.result { display: none !important; }' });
+        // Only places count here. The light around a stone comes when it rests, but the last one may fall in the very frame in which it lands.
+        // Chromium leaves that light out on test machines, Firefox when it is told that software draws.
+        await page.addInitScript(() => {
+          const getParameter = WebGL2RenderingContext.prototype.getParameter;
+          WebGL2RenderingContext.prototype.getParameter = function (name) {
+            return name === this.RENDERER ? 'llvmpipe' : getParameter.call(this, name);
+          };
+        });
         // The same board at rest, with the four stones in the holder.
         await open(page, game([...positions], [...toHolder]));
         await hideResult();
